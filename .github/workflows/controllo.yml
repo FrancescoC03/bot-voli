@@ -1,8 +1,14 @@
 name: Controllo voli
 on:
   schedule:
-    - cron: "17 5 * * *"    # mattina presto in Italia
-    - cron: "43 11 * * *"   # riserva: lavora solo se il primo giro è fallito o saltato
+    # GitHub può ritardare o saltare un avvio: sei tentativi al giorno (orari UTC).
+    # Il primo che riesce fa il controllo, gli altri si fermano senza usare ricerche.
+    - cron: "23 4 * * *"
+    - cron: "37 6 * * *"
+    - cron: "52 8 * * *"
+    - cron: "43 11 * * *"
+    - cron: "18 15 * * *"
+    - cron: "41 19 * * *"
   workflow_dispatch:
     inputs:
       modalita:

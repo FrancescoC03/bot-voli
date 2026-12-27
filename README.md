@@ -19,6 +19,10 @@ Dalla pagina: **Aggiungi destinazione** oppure **Modifica**. Si sceglie un Paese
 Alla fine si apre GitHub con la richiesta già scritta: basta premere **Create**. Il flusso "Gestisci destinazioni" la applica, la chiude e fa partire subito una prima ricerca.
 Valgono solo le richieste aperte dal proprietario del repository.
 
+## Quando gira
+
+Un controllo completo al giorno. Ci sono sei orari di partenza perché GitHub a volte ritarda o salta quelli programmati: dopo il primo riuscito, gli altri non fanno nulla.
+
 ## Come decide
 
 - Ogni destinazione ha le sue soglie. Valgono sul totale andata e ritorno con tasse, senza bagaglio da stiva.
