@@ -140,6 +140,16 @@ class Prove(unittest.TestCase):
         self.assertEqual(o["biglietti"][0]["andata"]["arriva"][11:], "09:15")
         self.assertEqual(o["biglietti"][0]["ritorno"]["parte"][11:], "18:00")
 
+    def test_scalo_anche_con_poche_ricerche(self):
+        s, visti = voli.stato_vuoto(), 0
+        cfg = {**CFG, "ricerche_max_al_giorno": 6}
+        for g in range(8):
+            api = Finta(cal={"MXP": 950, "MAD": 500}, rimaste=200)
+            _, n, _ = gira(api, cfg, s, ADESSO + timedelta(days=g))
+            self.assertLessEqual(api.usate, 7)
+            visti += any(o["separato"] for _, o in n)
+        self.assertGreater(visti, 0)
+
     def test_scalo_attesa_troppo_lunga(self):
         self.assertEqual([o for _, o in self.scalo(rientro="23:05") if o["separato"]], [])
 

@@ -391,6 +391,8 @@ def esegui(api, cfg, stato, adesso):
     # Riserva per le verifiche: 6 se in cima c'è un viaggio con scalo separato, altrimenti 3.
     prima = candidati(cfg, stato, adesso)
     riserva = COSTO_VERIFICA * (2 if prima and prima[0]["separato"] else 1)
+    if riserva > COSTO_VERIFICA and rimaste > riserva:
+        budget = max(budget, riserva + 1)      # altrimenti con poche ricerche al giorno lo scalo non si verificherebbe mai
     for c in ordina_compiti(compiti(cfg), stato["scansioni"], oggi)[:max(1, min(budget - riserva, -(-budget * 6 // 10)))]:
         fatte += 1
         try:
