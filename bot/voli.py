@@ -326,6 +326,9 @@ def candidati(cfg, stato, adesso):
             c["ordine"] = (c["stima"] + 60) / massimo
         else:
             c["ordine"] = c["stima"] / massimo
+        d = c["dest"]
+        if not d["giorni_min"] <= (c["ritorno"] - c["andata"]).days <= d["giorni_max"]:
+            c["ordine"] += 0.03      # lo scarto sui giorni deve far risparmiare qualcosa
         utili.append(c)
     return sorted(utili, key=lambda c: (c["ordine"], c["andata"]))
 

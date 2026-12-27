@@ -72,6 +72,16 @@ class Prove(unittest.TestCase):
         self.assertEqual(n[0][1]["totale"], 900)
         self.assertEqual(n[0][1]["totale_stiva"], 1020)
 
+    def test_scarto_solo_se_conviene(self):
+        s = voli.stato_vuoto()
+        def scan(g, p):
+            s["scansioni"][str(g)] = {"giorno": "2026-12-27", "dest": "vvi", "da": "MXP", "giorni": g, "separato": False, "mediana": 1000,
+                                      "migliori": [["2027-04-01", str(date(2027, 4, 1) + timedelta(days=g)), p]]}
+        scan(15, 787), scan(13, 787)
+        self.assertEqual((lambda c: (c["ritorno"] - c["andata"]).days)(voli.candidati(CFG, s, ADESSO)[0]), 13)
+        scan(15, 700)
+        self.assertEqual((lambda c: (c["ritorno"] - c["andata"]).days)(voli.candidati(CFG, s, ADESSO)[0]), 15)
+
     def test_soste(self):
         t = voli.tratta(volo("MXP", "VVI", "2027-04-06 11:15", "2027-04-07 03:55", 787, layovers=[{"id": "PTY", "duration": 485, "overnight": True}]))
         self.assertEqual(t["soste"], [{"id": "PTY", "minuti": 485, "notte": True}])
