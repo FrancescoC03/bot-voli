@@ -83,6 +83,10 @@ class Prove(unittest.TestCase):
         scan(15, 700)
         self.assertEqual((lambda c: (c["ritorno"] - c["andata"]).days)(voli.candidati(CFG, s, ADESSO)[0]), 15)
 
+    def test_bagaglio_agenzia_non_dichiarato(self):
+        d = {"baggage_prices": ["1 free carry-on"], "booking_options": [{"together": {"book_with": "Trip.com", "price": 603}}, {"together": {"book_with": "Avianca", "airline": True, "price": 609}}]}
+        self.assertEqual([(v[0], v[3]) for v in voli.leggi_venditori(d, ["Trip.com"])], [(603, False), (609, True)])
+
     def test_soste(self):
         t = voli.tratta(volo("MXP", "VVI", "2027-04-06 11:15", "2027-04-07 03:55", 787, layovers=[{"id": "PTY", "duration": 485, "overnight": True}]))
         self.assertEqual(t["soste"], [{"id": "PTY", "minuti": 485, "notte": True}])

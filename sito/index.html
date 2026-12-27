@@ -59,7 +59,7 @@ function offerta(o){
   b.append(el("p","liv",`${o.giorni} giorni`));
   for(const t of o.biglietti){if(o.biglietti.length>1)b.append(el("p","liv",`Biglietto ${t.andata.da}–${t.andata.a}: ${eur(t.prezzo)}`));b.append(tratta(t.andata,"Andata"),tratta(t.ritorno,"Ritorno"))}
   if(!o.completo)b.append(el("p","nota",`Trolley non incluso con ${o.biglietti.filter(t=>!t.completo).map(t=>t.venditore).join(" e ")}: il costo non è indicato, aggiungilo al totale.`));
-  if(o.attese)b.append(el("p",0,`Attesa a ${o.scalo}: ${durata(o.attese[0])} all'andata, ${durata(o.attese[1])} al ritorno.`));
+  if(o.attese)b.append(el("p",0,`Attesa a ${o.scalo}: ${durata(o.attese[0])} all'andata, ${durata(o.attese[1])} al ritorno${+ora(lungo.ritorno.arriva).slice(0,2)<5?" (di notte, in aeroporto)":""}.`));
   const S=o.biglietti.flatMap(t=>[...(t.andata.soste||[]),...(t.ritorno.soste||[])]);
   if(S.some(s=>s.minuti<75))b.append(el("p","nota","Attenzione: uno scalo dura meno di 1 ora e 15."));
   if(S.some(s=>s.minuti>=480))b.append(el("p","nota","Attenzione: uno scalo dura 8 ore o più."));

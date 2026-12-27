@@ -211,8 +211,8 @@ def mano_inclusa(righe):
 def leggi_venditori(dati, affidabili):
     """Restituisce [(prezzo, stiva, venditore, trolley incluso)] solo per compagnie e agenzie in elenco."""
     noti = {a.lower() for a in affidabili}
-    generale = dati.get("baggage_prices")
-    generale = generale if isinstance(generale, dict) else {"together": generale or []}
+    dichiarato = dati.get("baggage_prices")
+    dichiarato = dichiarato if isinstance(dichiarato, dict) else {"together": dichiarato or []}
     esito = []
     for o in dati.get("booking_options") or []:
         insieme = o.get("together")
@@ -223,6 +223,8 @@ def leggi_venditori(dati, affidabili):
         if not all(p.get("airline") is True or str(p.get("book_with", "")).lower() in noti for p in parti):
             continue
         prezzo = sum(p["price"] for p in parti)
+        # Le regole bagagli generali sono della compagnia: per un'agenzia vale solo ciò che dichiara lei.
+        generale = dichiarato if all(p.get("airline") is True for p in parti) else {}
         if insieme:
             # Non è dichiarato se la tariffa vale a tratta: si conta due volte, per eccesso.
             stiva = costo_stiva(insieme.get("baggage_prices"), 2)
