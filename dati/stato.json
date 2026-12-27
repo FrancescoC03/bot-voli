@@ -981,17 +981,116 @@
    ]
   }
  },
- "verifiche": {},
- "offerte": {},
- "storico": {},
+ "verifiche": {
+  "vvi|MXP|2027-04-06|2027-04-19": {
+   "quando": "2026-12-27T02:46:03+01:00",
+   "ok": true
+  }
+ },
+ "offerte": {
+  "vvi|MXP|2027-04-06|2027-04-19": {
+   "totale": 787,
+   "totale_stiva": null,
+   "completo": true,
+   "biglietti": [
+    {
+     "prezzo": 787,
+     "con_stiva": null,
+     "venditore": "Air France",
+     "completo": true,
+     "andata": {
+      "parte": "2027-04-06 11:15",
+      "da": "MXP",
+      "arriva": "2027-04-07 03:55",
+      "a": "VVI",
+      "scali": [
+       "CDG",
+       "PTY"
+      ],
+      "minuti": 1360,
+      "soste": [
+       {
+        "id": "CDG",
+        "minuti": 175,
+        "notte": false
+       },
+       {
+        "id": "PTY",
+        "minuti": 135,
+        "notte": false
+       }
+      ],
+      "compagnie": [
+       "Air France",
+       "COPA"
+      ],
+      "voli": [
+       "AF 1331",
+       "AF 490",
+       "CM 221"
+      ]
+     },
+     "ritorno": {
+      "parte": "2027-04-19 09:56",
+      "da": "VVI",
+      "arriva": "2027-04-20 17:50",
+      "a": "MXP",
+      "scali": [
+       "PTY",
+       "CDG"
+      ],
+      "minuti": 1554,
+      "soste": [
+       {
+        "id": "PTY",
+        "minuti": 485,
+        "notte": false
+       },
+       {
+        "id": "CDG",
+        "minuti": 60,
+        "notte": false
+       }
+      ],
+      "compagnie": [
+       "Air France",
+       "COPA"
+      ],
+      "voli": [
+       "CM 220",
+       "AF 491",
+       "AF 1730"
+      ]
+     },
+     "link": "https://www.google.com/travel/flights?hl=en&gl=it&curr=EUR&tfs=CBwQAhqWARIKMjAyNy0wNC0wNiIgCgNNWFASCjIwMjctMDQtMDYaA0NERyoCQUYyBDEzMzEiHwoDQ0RHEgoyMDI3LTA0LTA2GgNQVFkqAkFGMgM0OTAiHwoDUFRZEgoyMDI3LTA0LTA2GgNWVkkqAkNNMgMyMjEoAmoHCAESA01YUGoHCAESA0xJTmoHCAESA0JHWXIHCAESA1ZWSRqWARIKMjAyNy0wNC0xOSIfCgNWVkkSCjIwMjctMDQtMTkaA1BUWSoCQ00yAzIyMCIfCgNQVFkSCjIwMjctMDQtMTkaA0NERyoCQUYyAzQ5MSIgCgNDREcSCjIwMjctMDQtMjAaA01YUCoCQUYyBDE3MzAoAmoHCAESA1ZWSXIHCAESA01YUHIHCAESA0xJTnIHCAESA0JHWUABSAFqAhABcAGYAQE&tfu=EgIIAg"
+    }
+   ],
+   "dest": "vvi",
+   "giorni": 13,
+   "andata": "2027-04-06",
+   "ritorno": "2027-04-19",
+   "separato": false,
+   "scalo": null,
+   "verificata": "2026-12-27T02:46:03+01:00",
+   "anomalo": false
+  }
+ },
+ "storico": {
+  "vvi": [
+   [
+    "2026-12-27",
+    787
+   ]
+  ]
+ },
  "avvisi": {},
  "ultimo": {
-  "quando": "2026-12-27T02:39:58+01:00",
-  "scansioni": 1,
+  "quando": "2026-12-27T02:46:03+01:00",
+  "scansioni": 4,
   "verifiche": 1,
   "errori": [],
   "ricerche_usate": 7,
-  "ricerche_rimaste": 221,
+  "ricerche_rimaste": 214,
   "guasto": false
  },
  "guasti_di_fila": 0
