@@ -15,7 +15,8 @@ def volo(da, a, parte, arriva, prezzo, **t):
 
 class Finta:
     """Imita SerpApi. cal: prezzo del calendario per aeroporto; reale: prezzo al venditore."""
-    def __init__(self, cal=None, reale=None, opzioni=None, rotta=False, conto=None, partenza_lunga="15:00", sposta=None, rimaste=250):
+    def __init__(self, cal=None, reale=None, opzioni=None, rotta=False, conto=None, partenza_lunga="15:00", sposta=None, rimaste=250, opz_corto=None, rientro="18:00"):
+        self.opz_corto, self.rientro = opz_corto, rientro
         self.cal, self.reale = cal or {"MXP": 900, "MAD": 2000}, reale or {}
         self.opzioni, self.rotta, self.partenza_lunga, self.sposta = opzioni, rotta, partenza_lunga, sposta
         self.usate, self.rimaste, self.log = 0, rimaste, []
@@ -39,11 +40,11 @@ class Finta:
         partenza = "MAD" if da == "MAD" else "MXP"
         dopo = str(date.fromisoformat(r) + timedelta(days=1))
         if "booking_token" in p:
-            ops = self.opzioni or [{"together": {"book_with": "Air Europa", "airline": True, "price": x, "baggage_prices": ["1 free carry-on", "1st checked bag: 60"]}}]
+            ops = (self.opz_corto if tipo == "corto" and self.opz_corto else self.opzioni) or [{"together": {"book_with": "Air Europa", "airline": True, "price": x, "baggage_prices": ["1 free carry-on", "1st checked bag: 60"]}}]
             return {"booking_options": copy.deepcopy(ops), "search_metadata": {"google_flights_url": "https://www.google.com/travel/flights/x"}}
         if "departure_token" in p:
             if tipo == "corto":
-                return {"other_flights": [volo("MAD", "MXP", f"{r} 08:00", f"{r} 10:00", x - 30, booking_token="b"), volo("MAD", "MXP", f"{r} 18:00", f"{r} 20:00", x, booking_token="b")]}
+                return {"other_flights": [volo("MAD", "MXP", f"{r} 08:00", f"{r} 10:00", x - 30, booking_token="b"), volo("MAD", "MXP", f"{r} {self.rientro}", f"{r} 23:50", x, booking_token="b")]}
             return {"best_flights": [volo(a, partenza, f"{r} 03:30", f"{r} 13:00", x, booking_token="b")]}
         if tipo == "corto":
             return {"best_flights": [volo("MXP", "MAD", f"{o} 12:00", f"{o} 14:30", x - 20, departure_token="d"), volo("MXP", "MAD", f"{o} 07:00", f"{o} 09:15", x, departure_token="d")]}
@@ -138,6 +139,27 @@ class Prove(unittest.TestCase):
         self.assertEqual(o["totale_stiva"], 830)
         self.assertEqual(o["biglietti"][0]["andata"]["arriva"][11:], "09:15")
         self.assertEqual(o["biglietti"][0]["ritorno"]["parte"][11:], "18:00")
+
+    def test_scalo_attesa_troppo_lunga(self):
+        self.assertEqual([o for _, o in self.scalo(rientro="23:05") if o["separato"]], [])
+
+    def test_trolley_escluso(self):
+        """Low cost senza trolley: prezzo incompleto, mai imperdibile, mai email, mai nello storico."""
+        wizz = [{"together": {"book_with": "Wizz Air", "airline": True, "price": 90, "baggage_prices": ["1 carry-on bag available for a fee"]}}]
+        n = self.scalo(opz_corto=wizz)
+        o = next(o for _, o in n if o["separato"])
+        self.assertFalse(o["completo"])
+        s = voli.stato_vuoto()
+        s["offerte"] = dict(n)
+        self.assertIsNone(voli.prepara_avviso(CFG, s, [(k, x) for k, x in n if x["separato"]]))
+        offerte = voli.pagina(CFG, s, ADESSO)["destinazioni"][0]["offerte"]
+        self.assertTrue(offerte[0]["completo"])
+        self.assertIsNone(offerte[-1]["livello"])
+
+    def test_trolley_sommato_da_google(self):
+        wizz = [{"together": {"book_with": "Wizz Air", "airline": True, "price": 30, "baggage_prices": []}}]
+        o = next(o for _, o in self.scalo(opz_corto=wizz) if o["separato"])
+        self.assertEqual((o["totale"], o["completo"]), (590, True))
 
     def test_scalo_con_notte_scartato(self):
         self.assertEqual([o for _, o in self.scalo(partenza_lunga="09:00") if o["separato"]], [])

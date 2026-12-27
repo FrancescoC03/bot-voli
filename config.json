@@ -3,6 +3,7 @@
   "partenza_calendario": "MXP",
   "scali_separati": ["MAD"],
   "ore_minime_scalo_separato": 4,
+  "ore_massime_scalo_separato": 10,
   "max_scali": 2,
   "anticipo_minimo_giorni": 7,
   "orizzonte_giorni": 200,

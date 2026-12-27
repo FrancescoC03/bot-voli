@@ -22,7 +22,8 @@ Non scrivere mai la chiave dentro un file: il repository è pubblico.
 - Imperdibile: fino a 650 €. Molto interessante: sotto 800 €. Interessante: sotto 1000 €. Vale il totale andata e ritorno con tasse, senza bagaglio da stiva.
 - Il calendario di Google Flights serve solo a trovare le date. Un prezzo compare solo se è confermato per andata, ritorno e venditore.
 - Valgono le compagnie aeree e le agenzie elencate in `venditori_affidabili` in `config.json`.
-- Milano–Madrid più Madrid–destinazione con biglietti separati: solo se fa risparmiare almeno 60 €, con 4 ore di margine e senza notti allo scalo.
+- Milano–Madrid più Madrid–destinazione con biglietti separati: solo se fa risparmiare almeno 60 €, con attesa tra 4 e 10 ore.
+- Se il trolley non è incluso e il suo costo non è indicato, il prezzo è segnato come incompleto: niente giudizio e niente email.
 - Con il piano gratuito (250 ricerche al mese) fa circa 8 ricerche al giorno, a rotazione. Con un piano più grande ne fa di più da solo.
 
 ## Prove

@@ -204,8 +204,12 @@ def costo_stiva(righe, volte):
     return None
 
 
+def mano_inclusa(righe):
+    return any("free" in str(r).lower() and "carry-on" in str(r).lower() for r in righe or [])
+
+
 def leggi_venditori(dati, affidabili):
-    """Restituisce [(prezzo, stiva, venditore)] solo per compagnie e agenzie in elenco."""
+    """Restituisce [(prezzo, stiva, venditore, trolley incluso)] solo per compagnie e agenzie in elenco."""
     noti = {a.lower() for a in affidabili}
     generale = dati.get("baggage_prices")
     generale = generale if isinstance(generale, dict) else {"together": generale or []}
@@ -234,14 +238,18 @@ def leggi_venditori(dati, affidabili):
                 pezzi.append(c if c is not None else costo_stiva(generale.get(nome), 1))
             stiva = None if None in pezzi else sum(pezzi)
         nomi = " + ".join(dict.fromkeys(str(p.get("book_with", "?")) for p in parti))
-        esito.append((prezzo, stiva, nomi))
+        mano = all(mano_inclusa(p.get("baggage_prices") or generale.get("together") or generale.get(nome))
+                   for p, nome in zip(parti, ("departing", "returning")))
+        if insieme and not mano and not insieme.get("baggage_prices") and generale.get("departing"):
+            mano = mano_inclusa(generale["departing"]) and mano_inclusa(generale.get("returning"))
+        esito.append((prezzo, stiva, nomi, mano))
     return esito
 
 
 def verifica(api, cfg, da, verso, andata, ritorno, extra=None, filtro_andata=None, filtro_ritorno=None):
     base = {"engine": "google_flights", "type": 1, "departure_id": ",".join(da), "arrival_id": ",".join(verso),
             "outbound_date": andata.isoformat(), "return_date": ritorno.isoformat(), "sort_by": 2,
-            "stops": cfg["max_scali"] + 1, "deep_search": "true", "no_cache": "true", **(extra or {})}
+            "stops": cfg["max_scali"] + 1, "bags": 1, "deep_search": "true", "no_cache": "true", **(extra or {})}
     d1 = api.cerca(**base)
     a = scegli((d1.get("best_flights") or []) + (d1.get("other_flights") or []), da, verso, andata, filtro_andata)
     if not a.get("departure_token"):
@@ -253,25 +261,28 @@ def verifica(api, cfg, da, verso, andata, ritorno, extra=None, filtro_andata=Non
     d3 = api.cerca(**base, booking_token=r["booking_token"])
     venditori = leggi_venditori(d3, cfg["venditori_affidabili"])
     # Un totale molto sotto quello dell'itinerario indica una tratta mancante o un errore.
-    venditori = [v for v in venditori if v[0] >= r["price"] * 0.7]
+    # (Se il trolley non è incluso, il prezzo dell'itinerario può contenere anche quello.)
+    venditori = [v for v in venditori if v[0] >= r["price"] * 0.7 or (not v[3] and r["price"] - v[0] <= 160)]
     if not venditori:
         raise NonVerificabile("nessun venditore affidabile")
-    prezzo, _, nome = min(venditori, key=lambda v: v[0])
-    con_stiva = min((v[0] + v[1] for v in venditori if v[1] is not None), default=None)
+    prezzo, _, nome, completo = min(venditori, key=lambda v: (not v[3], v[0]))
+    if not completo and r["price"] - prezzo > 5:
+        prezzo, completo = r["price"], True      # Google ha già sommato il costo del trolley
+    con_stiva = min((max(v[0], prezzo) + v[1] for v in venditori if v[1] is not None), default=None) if completo else None
     link = d3.get("search_metadata", {}).get("google_flights_url", "")
     return {"prezzo": round(prezzo), "con_stiva": round(con_stiva) if con_stiva is not None else None,
-            "venditore": nome, "andata": tratta(a), "ritorno": tratta(r),
+            "venditore": nome, "completo": completo, "andata": tratta(a), "ritorno": tratta(r),
             "link": link if link.startswith("https://www.google.com/") else "https://www.google.com/travel/flights"}
 
 
 def verifica_diretta(api, cfg, c):
     o = verifica(api, cfg, cfg["partenze"], [c["verso"]], c["andata"], c["ritorno"])
-    return {"totale": o["prezzo"], "totale_stiva": o["con_stiva"], "biglietti": [o]}
+    return {"totale": o["prezzo"], "totale_stiva": o["con_stiva"], "completo": o["completo"], "biglietti": [o]}
 
 
 def verifica_separata(api, cfg, c):
     """Lungo raggio dallo scalo + volo Milano-scalo, con margine di sicurezza."""
-    margine = timedelta(hours=cfg["ore_minime_scalo_separato"])
+    margine, attesa = timedelta(hours=cfg["ore_minime_scalo_separato"]), timedelta(hours=cfg["ore_massime_scalo_separato"])
     lungo = verifica(api, cfg, [c["da"]], [c["verso"]], c["andata"], c["ritorno"])
     if lungo["prezzo"] >= c["tetto"]:
         raise NonVerificabile("non conviene rispetto al biglietto unico")
@@ -281,11 +292,15 @@ def verifica_separata(api, cfg, c):
         raise NonVerificabile("servirebbe una notte allo scalo")
     corto = verifica(
         api, cfg, cfg["partenze"], [c["da"]], parte.date(), torna.date(),
-        extra={"stops": 1, "outbound_times": f"0,{limite_arrivo.hour}", "return_times": f"{limite_ripartenza.hour},23"},
-        filtro_andata=lambda i: quando(i["flights"][-1]["arrival_airport"]["time"]) <= limite_arrivo,
-        filtro_ritorno=lambda i: quando(i["flights"][0]["departure_airport"]["time"]) >= limite_ripartenza)
+        extra={"stops": 1, "outbound_times": f"0,{limite_arrivo.hour}",
+               "return_times": f"{limite_ripartenza.hour},{min(23, torna.hour + cfg['ore_massime_scalo_separato'])}"},
+        filtro_andata=lambda i: parte - attesa <= quando(i["flights"][-1]["arrival_airport"]["time"]) <= limite_arrivo,
+        filtro_ritorno=lambda i: limite_ripartenza <= quando(i["flights"][0]["departure_airport"]["time"]) <= torna + attesa)
     stive = (lungo["con_stiva"], corto["con_stiva"])
     return {"totale": lungo["prezzo"] + corto["prezzo"], "totale_stiva": None if None in stive else sum(stive),
+            "completo": lungo["completo"] and corto["completo"],
+            "attese": [round((parte - quando(corto["andata"]["arriva"])).total_seconds() / 60),
+                       round((quando(corto["ritorno"]["parte"]) - torna).total_seconds() / 60)],
             "biglietti": [corto, lungo]}
 
 
@@ -310,6 +325,9 @@ def candidati(cfg, stato, adesso):
             lista.append(c)
             if not s["separato"]:
                 migliori_diretti[s["dest"]] = min(p, migliori_diretti.get(s["dest"], 10**9))
+    # Prima un biglietto unico da Milano aggiornato, poi le combinazioni con scalo separato.
+    coperte = {o["dest"] for o in stato["offerte"].values() if not o["separato"] and o["completo"]
+               and (adesso - datetime.fromisoformat(o["verificata"])).total_seconds() < 36 * 3600}
     utili = []
     for c in lista:
         prec = stato["verifiche"].get(chiave_candidato(c))
@@ -323,7 +341,7 @@ def candidati(cfg, stato, adesso):
             c["tetto"] = min(massimo, migliori_diretti.get(c["dest"]["id"], massimo)) - 60
             if c["stima"] >= c["tetto"]:
                 continue
-            c["ordine"] = (c["stima"] + 60) / massimo
+            c["ordine"] = (c["stima"] + 60) / massimo + (0 if c["dest"]["id"] in coperte else 10)
         else:
             c["ordine"] = c["stima"] / massimo
         d = c["dest"]
@@ -382,17 +400,16 @@ def esegui(api, cfg, stato, adesso):
             errori.append(f"{c['dest']['nome']}, {c['giorni']} giorni da {c['da']}: {e}")
 
     # Verifiche: una destinazione alla volta, così nessuna resta indietro.
-    turni = {}
-    for c in candidati(cfg, stato, adesso):
-        turni.setdefault(c["dest"]["id"], []).append(c)
-    ordine = sorted(turni, key=lambda k: turni[k][0]["ordine"])
-    nuove = []
-    while ordine:
-        idd = ordine.pop(0)
-        c = next((x for x in turni[idd] if api.usate + COSTO_VERIFICA * (2 if x["separato"] else 1) <= budget), None)
-        if c is None:
-            continue
-        turni[idd].remove(c)
+    nuove, provate, turni = [], set(), {}
+    while True:
+        lista = [c for c in candidati(cfg, stato, adesso) if chiave_candidato(c) not in provate
+                 and api.usate + COSTO_VERIFICA * (2 if c["separato"] else 1) <= budget]
+        if not lista:
+            break
+        c = min(lista, key=lambda x: (turni.get(x["dest"]["id"], 0), x["ordine"]))
+        idd = c["dest"]["id"]
+        turni[idd] = turni.get(idd, 0) + 1
+        provate.add(chiave_candidato(c))
         k = chiave_candidato(c)
         try:
             esito = (verifica_separata if c["separato"] else verifica_diretta)(api, cfg, c)
@@ -409,12 +426,10 @@ def esegui(api, cfg, stato, adesso):
                        "anomalo": bool(c["mediana"] and esito["totale"] < c["mediana"] * 0.4)}
             stato["offerte"][k] = offerta
             nuove.append((k, offerta))
-        if turni[idd]:
-            ordine.append(idd)
 
     pulisci(cfg, stato, adesso)
     for d in cfg["destinazioni"]:
-        validi = [o["totale"] for k, o in nuove if o["dest"] == d["id"]]
+        validi = [o["totale"] for o in stato["offerte"].values() if o["dest"] == d["id"] and o["completo"]]
         if validi:
             storia = [x for x in stato["storico"].get(d["id"], []) if x[0] != oggi.isoformat()]
             stato["storico"][d["id"]] = (storia + [[oggi.isoformat(), min(validi)]])[-365:]
@@ -447,7 +462,7 @@ def prepara_avviso(cfg, stato, nuove):
     dest = {d["id"]: d for d in cfg["destinazioni"]}
     scelte = []
     for k, o in sorted(nuove, key=lambda x: x[1]["totale"]):
-        if livello(o["totale"], dest[o["dest"]]["soglie"]) != "imperdibile":
+        if not o["completo"] or livello(o["totale"], dest[o["dest"]]["soglie"]) != "imperdibile":
             continue
         gia = stato["avvisi"].get(k)
         if gia is not None and o["totale"] > gia - 20:
@@ -477,9 +492,9 @@ def pagina(cfg, stato, adesso):
     pulisci(cfg, stato, adesso)
     dest = []
     for d in cfg["destinazioni"]:
-        offerte = sorted((o for o in stato["offerte"].values() if o["dest"] == d["id"]), key=lambda o: o["totale"])
+        offerte = sorted((o for o in stato["offerte"].values() if o["dest"] == d["id"]), key=lambda o: (not o["completo"], o["totale"]))
         mie = [c for c in compiti(cfg) if c["dest"]["id"] == d["id"]]
-        dest.append({**d, "offerte": [{**o, "livello": livello(o["totale"], d["soglie"])} for o in offerte],
+        dest.append({**d, "offerte": [{**o, "livello": livello(o["totale"], d["soglie"]) if o["completo"] else None} for o in offerte],
                      "storico": stato["storico"].get(d["id"], []),
                      "copertura": [sum(1 for c in mie if c["chiave"] in stato["scansioni"]), len(mie)]})
     return {"generata": adesso.isoformat(), "ultimo": stato["ultimo"], "destinazioni": dest,

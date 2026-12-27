@@ -31,7 +31,7 @@ footer{border-top:1px solid var(--line);padding-block:18px 40px;color:var(--soft
 </style></head><body>
 <header><h1>Offerte voli da Milano</h1><p id="stato" role="status">Carico i prezzi…</p><a id="gestisci" hidden>Aggiungi o modifica destinazioni</a></header>
 <main id="m"></main>
-<footer>Prezzi per 1 adulto, andata e ritorno, tasse incluse, letti al momento indicato. Il totale con bagaglio da stiva è una stima per eccesso. Il prezzo definitivo è quello mostrato dal venditore prima del pagamento.</footer>
+<footer>Prezzi per 1 adulto, andata e ritorno, con tasse e bagaglio a mano salvo dove indicato, letti al momento indicato. Il totale con bagaglio da stiva è una stima per eccesso. Il prezzo definitivo è quello mostrato dal venditore prima del pagamento.</footer>
 <script>
 {
 const NOMI={imperdibile:"Imperdibile",molto_interessante:"Molto interessante",interessante:"Interessante"};
@@ -53,11 +53,13 @@ function tratta(t,v){const p=el("p");p.append(el("span",0,`${v}: ${giorno(t.part
   el("small",0,[t.compagnie.join(", "),t.soste?.length?"scalo "+t.soste.map(s=>`${s.id} ${durata(s.minuti)}${s.notte?" di notte":""}`).join(", "):t.scali.length?`scalo ${t.scali.join(", ")}`:"diretto",durata(t.minuti)].filter(Boolean).join(" · ")));return p}
 function offerta(o){
   const r=el("article","off"),a=el("div"),b=el("div"),c=el("div");
-  a.append(el("strong",0,eur(o.totale)),el("p",o.livello==="imperdibile"?"liv rosso":"liv",NOMI[o.livello]||"Sopra le tue soglie"),
+  a.append(el("strong",0,eur(o.totale)),el("p",o.livello==="imperdibile"?"liv rosso":"liv",o.completo?NOMI[o.livello]||"Sopra le tue soglie":"Prezzo incompleto"),
     el("small",0,o.totale_stiva!=null?`Con bagaglio da stiva: max ${eur(o.totale_stiva)}`:"Bagaglio da stiva escluso: costo non indicato, controllalo dal venditore"));
   const lungo=o.biglietti[o.biglietti.length-1];
   b.append(el("p","liv",`${o.giorni} giorni`));
   for(const t of o.biglietti){if(o.biglietti.length>1)b.append(el("p","liv",`Biglietto ${t.andata.da}–${t.andata.a}: ${eur(t.prezzo)}`));b.append(tratta(t.andata,"Andata"),tratta(t.ritorno,"Ritorno"))}
+  if(!o.completo)b.append(el("p","nota",`Trolley non incluso con ${o.biglietti.filter(t=>!t.completo).map(t=>t.venditore).join(" e ")}: il costo non è indicato, aggiungilo al totale.`));
+  if(o.attese)b.append(el("p",0,`Attesa a ${o.scalo}: ${durata(o.attese[0])} all'andata, ${durata(o.attese[1])} al ritorno.`));
   const S=o.biglietti.flatMap(t=>[...(t.andata.soste||[]),...(t.ritorno.soste||[])]);
   if(S.some(s=>s.minuti<75))b.append(el("p","nota","Attenzione: uno scalo dura meno di 1 ora e 15."));
   if(S.some(s=>s.minuti>=480))b.append(el("p","nota","Attenzione: uno scalo dura 8 ore o più."));
@@ -87,7 +89,7 @@ function disegna(D){
     s.append(el("h2",0,d.nome),el("p","sotto",`${d.aeroporto}, da ${d.giorni_min} a ${d.giorni_max} giorni, con ${d.tolleranza} di scarto${d.attiva?"":". Sospesa"}`));
     if(d.attiva||top){
       const t=el("div","testa"),a=el("div"),b=el("div");
-      a.append(el("p","verdetto"+(top?.livello==="imperdibile"?" rosso":""),!top?"Nessun prezzo verificato nelle ultime 48 ore":top.livello?NOMI[top.livello]:"Niente di interessante per ora"));
+      a.append(el("p","verdetto"+(top?.livello==="imperdibile"?" rosso":""),!top?"Nessun prezzo verificato nelle ultime 48 ore":!top.completo?"Solo prezzi incompleti, senza trolley":top.livello?NOMI[top.livello]:"Niente di interessante per ora"));
       if(top)a.append(el("div","num"+(top.livello==="imperdibile"?" rosso":""),eur(top.totale)));
       b.append(scala(d,top?.totale));t.append(a,b);s.append(t);
       for(const o of off.slice(0,6))s.append(offerta(o));
