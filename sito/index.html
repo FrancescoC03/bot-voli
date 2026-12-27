@@ -50,14 +50,17 @@ function scala(d,p){
   if(p){const t=el("b",0,eur(p));t.style.left=Math.min(94,Math.max(6,x(p)))+"%";b.append(t)}
   return b}
 function tratta(t,v){const p=el("p");p.append(el("span",0,`${v}: ${giorno(t.parte)}, ${ora(t.parte)} ${t.da} → ${t.a} ${ora(t.arriva)}${t.arriva.slice(0,10)!==t.parte.slice(0,10)?` (${giorno(t.arriva).split(" ").slice(0,3).join(" ")})`:""}`),document.createElement("br"),
-  el("small",0,[t.compagnie.join(", "),t.scali.length?`scalo ${t.scali.join(", ")}`:"diretto",durata(t.minuti)].filter(Boolean).join(" · ")));return p}
+  el("small",0,[t.compagnie.join(", "),t.soste?.length?"scalo "+t.soste.map(s=>`${s.id} ${durata(s.minuti)}${s.notte?" di notte":""}`).join(", "):t.scali.length?`scalo ${t.scali.join(", ")}`:"diretto",durata(t.minuti)].filter(Boolean).join(" · ")));return p}
 function offerta(o){
   const r=el("article","off"),a=el("div"),b=el("div"),c=el("div");
   a.append(el("strong",0,eur(o.totale)),el("p",o.livello==="imperdibile"?"liv rosso":"liv",NOMI[o.livello]||"Sopra le tue soglie"),
-    el("small",0,o.totale_stiva!=null?`Con bagaglio da stiva: max ${eur(o.totale_stiva)}`:"Bagaglio da stiva: costo non dichiarato"));
+    el("small",0,o.totale_stiva!=null?`Con bagaglio da stiva: max ${eur(o.totale_stiva)}`:"Bagaglio da stiva escluso: costo non indicato, controllalo dal venditore"));
   const lungo=o.biglietti[o.biglietti.length-1];
   b.append(el("p","liv",`${o.giorni} giorni`));
   for(const t of o.biglietti){if(o.biglietti.length>1)b.append(el("p","liv",`Biglietto ${t.andata.da}–${t.andata.a}: ${eur(t.prezzo)}`));b.append(tratta(t.andata,"Andata"),tratta(t.ritorno,"Ritorno"))}
+  const S=o.biglietti.flatMap(t=>[...(t.andata.soste||[]),...(t.ritorno.soste||[])]);
+  if(S.some(s=>s.minuti<75))b.append(el("p","nota","Attenzione: uno scalo dura meno di 1 ora e 15."));
+  if(S.some(s=>s.minuti>=480))b.append(el("p","nota","Attenzione: uno scalo dura 8 ore o più."));
   if(o.separato)b.append(el("p","nota",`Due biglietti separati con cambio a ${o.scalo}: se perdi la coincidenza, il secondo volo non è protetto.`));
   if(o.anomalo)b.append(el("p","nota","Prezzo insolitamente basso: controlla bene il totale prima di pagare."));
   b.append(el("small",0,`Venduto da ${o.biglietti.map(t=>t.venditore).join(" e ")}. Verificato il ${quando(o.verificata)}.`));

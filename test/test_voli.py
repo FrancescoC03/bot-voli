@@ -72,6 +72,10 @@ class Prove(unittest.TestCase):
         self.assertEqual(n[0][1]["totale"], 900)
         self.assertEqual(n[0][1]["totale_stiva"], 1020)
 
+    def test_soste(self):
+        t = voli.tratta(volo("MXP", "VVI", "2027-04-06 11:15", "2027-04-07 03:55", 787, layovers=[{"id": "PTY", "duration": 485, "overnight": True}]))
+        self.assertEqual(t["soste"], [{"id": "PTY", "minuti": 485, "notte": True}])
+
     def test_calendario_bugiardo(self):
         """Calendario a 600, venditore a 1150: niente imperdibile, niente email."""
         api = Finta(cal={"MXP": 600, "MAD": 2000}, reale={"MXP": 1150})

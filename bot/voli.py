@@ -184,6 +184,7 @@ def tratta(it):
     return {"parte": v[0]["departure_airport"]["time"], "da": v[0]["departure_airport"]["id"],
             "arriva": v[-1]["arrival_airport"]["time"], "a": v[-1]["arrival_airport"]["id"],
             "scali": [x["arrival_airport"]["id"] for x in v[:-1]], "minuti": it.get("total_duration"),
+            "soste": [{"id": s.get("id"), "minuti": s.get("duration"), "notte": bool(s.get("overnight"))} for s in it.get("layovers") or []],
             "compagnie": sorted({x.get("airline", "?") for x in v}),
             "voli": [x.get("flight_number", "") for x in v]}
 
@@ -457,7 +458,7 @@ def prepara_avviso(cfg, stato, nuove):
     for o in scelte:
         righe += [f"## {dest[o['dest']]['nome']}: {euro(o['totale'])} andata e ritorno", "",
                   f"- **Date:** {data_it(o['andata'])} → {data_it(o['ritorno'])} ({o['giorni']} giorni)",
-                  f"- **Con bagaglio da stiva:** " + (f"al massimo {euro(o['totale_stiva'])}" if o["totale_stiva"] is not None else "costo non dichiarato, da controllare")]
+                  f"- **Con bagaglio da stiva:** " + (f"al massimo {euro(o['totale_stiva'])}" if o["totale_stiva"] is not None else "a pagamento o non specificato, controlla il costo dal venditore")]
         for b in o["biglietti"]:
             righe.append(f"- **{b['andata']['da']} → {b['andata']['a']}** con {', '.join(b['andata']['compagnie'])}: {euro(b['prezzo'])} su {b['venditore']} — [apri il volo]({b['link']})")
         if o["separato"]:
