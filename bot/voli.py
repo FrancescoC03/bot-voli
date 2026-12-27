@@ -245,27 +245,29 @@ def tratta(it):
             "voli": [x.get("flight_number", "") for x in v]}
 
 
-def costo_stiva(righe, volte):
-    """Costo del primo bagaglio da stiva; None se non dichiarato. Prende il valore più alto."""
+def costo_bagaglio(righe, tipo):
+    """Costo per l'intero viaggio del primo bagaglio ("checked" o "carry-on"); None se non dichiarato.
+
+    Con un intervallo ("25-72") si prende il valore più alto: meglio una stima per eccesso.
+    """
     for r in righe or []:
         t = str(r).lower()
-        if "checked" not in t:
+        if tipo not in t:
             continue
         if re.search(r"\bfree\b|included", t):
             return 0
-        if ":" in t and re.search(r"\b1st\b|\bfirst\b|\b1 checked\b", t):
+        if ":" in t and re.search(r"\b1st\b|\bfirst\b|\b1 (checked|carry-on)\b", t):
             numeri = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", t.split(":", 1)[1])]
             if numeri:
-                return round(max(numeri) * volte)
+                return round(max(numeri))
     return None
 
 
-def mano_inclusa(righe):
-    return any("free" in str(r).lower() and "carry-on" in str(r).lower() for r in righe or [])
-
-
 def leggi_venditori(dati, affidabili):
-    """Restituisce [(prezzo, stiva, venditore, trolley incluso)] solo per compagnie e agenzie in elenco."""
+    """Restituisce [(prezzo, stiva, venditore, trolley)] solo per compagnie e agenzie in elenco.
+
+    stiva e trolley sono il costo in più per l'intero viaggio: 0 se incluso, None se non dichiarato.
+    """
     noti = {a.lower() for a in affidabili}
     dichiarato = dati.get("baggage_prices")
     dichiarato = dichiarato if isinstance(dichiarato, dict) else {"together": dichiarato or []}
@@ -278,29 +280,17 @@ def leggi_venditori(dati, affidabili):
             continue
         if not all(p.get("airline") is True or str(p.get("book_with", "")).lower() in noti for p in parti):
             continue
-        prezzo = sum(p["price"] for p in parti)
         # Le regole bagagli generali sono della compagnia: per un'agenzia vale solo ciò che dichiara lei.
         generale = dichiarato if all(p.get("airline") is True for p in parti) else {}
-        if insieme:
-            # Non è dichiarato se la tariffa vale a tratta: si conta due volte, per eccesso.
-            stiva = costo_stiva(insieme.get("baggage_prices"), 2)
-            if stiva is None and generale.get("together"):
-                stiva = costo_stiva(generale["together"], 2)
-            if stiva is None and generale.get("departing"):
-                x, y = costo_stiva(generale["departing"], 1), costo_stiva(generale.get("returning"), 1)
-                stiva = None if None in (x, y) else x + y
+        if insieme and (insieme.get("baggage_prices") or generale.get("together")):
+            gruppi = [insieme.get("baggage_prices") or generale["together"]]
+        elif insieme:
+            gruppi = [generale.get("departing"), generale.get("returning")]
         else:
-            pezzi = []
-            for p, nome in zip(parti, ("departing", "returning")):
-                c = costo_stiva(p.get("baggage_prices"), 1)
-                pezzi.append(c if c is not None else costo_stiva(generale.get(nome), 1))
-            stiva = None if None in pezzi else sum(pezzi)
+            gruppi = [p.get("baggage_prices") or generale.get(n) for p, n in zip(parti, ("departing", "returning"))]
+        somma = lambda tipo: None if None in (v := [costo_bagaglio(g, tipo) for g in gruppi]) else sum(v)
         nomi = " + ".join(dict.fromkeys(str(p.get("book_with", "?")) for p in parti))
-        mano = all(mano_inclusa(p.get("baggage_prices") or generale.get("together") or generale.get(nome))
-                   for p, nome in zip(parti, ("departing", "returning")))
-        if insieme and not mano and not insieme.get("baggage_prices") and generale.get("departing"):
-            mano = mano_inclusa(generale["departing"]) and mano_inclusa(generale.get("returning"))
-        esito.append((prezzo, stiva, nomi, mano))
+        esito.append((sum(p["price"] for p in parti), somma("checked"), nomi, somma("carry-on")))
     return esito
 
 
@@ -338,16 +328,23 @@ def verifica(api, cfg, d, da, verso, andata, ritorno, extra=None, cerca_verso=No
     venditori = leggi_venditori(d3, cfg["venditori_affidabili"])
     # Un totale molto sotto quello dell'itinerario indica una tratta mancante o un errore.
     # (Se il trolley non è incluso, il prezzo dell'itinerario può contenere anche quello.)
-    venditori = [v for v in venditori if v[0] >= r["price"] * 0.7 or (not v[3] and r["price"] - v[0] <= 160)]
+    venditori = [v for v in venditori if v[0] >= r["price"] * 0.7 or (v[3] != 0 and r["price"] - v[0] <= 160)]
     if not venditori:
         raise NonVerificabile("nessun venditore affidabile")
-    prezzo, _, nome, completo = min(venditori, key=lambda v: (not v[3], v[0]))
-    if not completo and r["price"] - prezzo > 5:
-        prezzo, completo = r["price"], True      # Google ha già sommato il costo del trolley
-    con_stiva = min((max(v[0], prezzo) + v[1] for v in venditori if v[1] is not None), default=None) if completo else None
+    if zaino:
+        prezzo, _, nome, trolley = min(venditori, key=lambda v: v[0])
+    else:
+        # Totale con il trolley: incluso, oppure sommato al costo massimo dichiarato.
+        prezzo, _, nome, trolley = min(venditori, key=lambda v: (v[3] is None, v[0] + (v[3] or 0)))
+        if trolley:
+            prezzo += trolley
+        elif trolley is None and r["price"] - prezzo > 5:
+            prezzo, trolley = r["price"], 0      # Google ha già sommato il costo del trolley
+    completo = trolley is not None if not zaino else trolley == 0
+    con_stiva = min((max(v[0], prezzo) + v[1] for v in venditori if v[1] is not None and v[2] == nome), default=None) if completo or zaino else None
     link = d3.get("search_metadata", {}).get("google_flights_url", "")
     return {"prezzo": round(prezzo), "con_stiva": round(con_stiva) if con_stiva is not None else None,
-            "venditore": nome, "completo": completo or zaino, "trolley": completo,
+            "venditore": nome, "completo": completo or zaino, "trolley": completo, "costo_trolley": trolley,
             "altri": altri_aeroporti(proposte, da, verso, andata, arrivo), "andata": tratta(a), "ritorno": tratta(r),
             "link": link if link.startswith("https://www.google.com/") else "https://www.google.com/travel/flights"}
 

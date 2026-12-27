@@ -122,7 +122,8 @@ function verificata(d,o){
   const b=el("div",0,el("p","liv",`${nomeAp(lungo.andata.a)}, ${viaggio(o.giorni)}`)),n=(t,c="nota")=>b.append(el("p",c,t));
   for(const t of o.biglietti){if(o.biglietti.length>1)n(`Biglietto ${t.andata.da}–${t.andata.a}: ${eur(t.prezzo)}`,"liv");b.append(tratta(t.andata,"Andata"),tratta(t.ritorno,"Ritorno"))}
   const senza=o.biglietti.filter(t=>!(t.trolley??t.completo)).map(t=>t.venditore).join(" e ");
-  if(senza)n(o.completo?`Prezzo con il solo zaino piccolo: con ${senza} il trolley si paga a parte.`:`Trolley non incluso con ${senza}: il costo non è indicato, aggiungilo al totale.`,o.completo?"":"nota");
+  if(senza)n(o.completo?`Prezzo con il solo zaino piccolo: con ${senza} il trolley costa a parte${o.biglietti.every(t=>t.costo_trolley!=null)?`, al massimo ${eur(o.biglietti.reduce((s,t)=>s+t.costo_trolley,0))} in tutto`:""}.`:`Trolley non incluso con ${senza}: il costo non è indicato, aggiungilo al totale.`,o.completo?"":"nota");
+  const agg=o.biglietti.filter(t=>t.trolley&&t.costo_trolley>0);if(agg.length)n(`Il totale comprende il trolley, contato al costo massimo: ${eur(agg.reduce((s,t)=>s+t.costo_trolley,0))}.`,"");
   if(o.attese)n(`Attesa a ${o.scalo}: ${ore(o.attese[0])} all'andata, ${ore(o.attese[1])} al ritorno${+ora(lungo.ritorno.arriva).slice(0,2)<5?" (di notte, in aeroporto)":""}.`,"");
   const S=o.biglietti.flatMap(t=>[...(t.andata.soste||[]),...(t.ritorno.soste||[])]);
   if(S.some(s=>s.minuti<75))n("Attenzione: uno scalo dura meno di 1 ora e 15.");

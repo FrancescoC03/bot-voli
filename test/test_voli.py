@@ -80,7 +80,7 @@ class Prove(unittest.TestCase):
         self.assertFalse(g)
         self.assertLessEqual(api.usate, 8)
         self.assertEqual(n[0][1]["totale"], 900)
-        self.assertEqual(n[0][1]["totale_stiva"], 1020)
+        self.assertEqual(n[0][1]["totale_stiva"], 960)
 
     def test_scarto_solo_se_conviene(self):
         s = voli.stato_vuoto()
@@ -94,7 +94,17 @@ class Prove(unittest.TestCase):
 
     def test_bagaglio_agenzia_non_dichiarato(self):
         d = {"baggage_prices": ["1 free carry-on"], "booking_options": [{"together": {"book_with": "Trip.com", "price": 603}}, {"together": {"book_with": "Avianca", "airline": True, "price": 609}}]}
-        self.assertEqual([(v[0], v[3]) for v in voli.leggi_venditori(d, ["Trip.com"])], [(603, False), (609, True)])
+        self.assertEqual([(v[0], v[3]) for v in voli.leggi_venditori(d, ["Trip.com"])], [(603, None), (609, 0)])
+
+    def test_trolley_con_costo_dichiarato(self):
+        """Formato reale Ryanair: trolley 25-72, stiva 43-120 per l'intero viaggio."""
+        ops = [{"together": {"book_with": "Ryanair", "airline": True, "price": 900, "baggage_prices": ["1 carry-on bag: 25-72", "1st checked bag: 43-120"]}}]
+        o = gira(Finta(opzioni=ops))[1][0][1]
+        self.assertEqual((o["totale"], o["totale_stiva"], o["completo"]), (972, 1092, True))
+        cfg = {**CFG, "destinazioni": [{**VVI, "bagaglio": "zaino"}]}
+        o = gira(Finta(opzioni=ops), cfg)[1][0][1]
+        self.assertEqual((o["totale"], o["totale_stiva"], o["completo"]), (900, 1020, True))
+        self.assertEqual((o["biglietti"][0]["trolley"], o["biglietti"][0]["costo_trolley"]), (False, 72))
 
     def test_soste(self):
         t = voli.tratta(volo("MXP", "VVI", "2027-04-06 11:15", "2027-04-07 03:55", 787, layovers=[{"id": "PTY", "duration": 485, "overnight": True}]))
@@ -149,7 +159,7 @@ class Prove(unittest.TestCase):
         n = [o for _, o in self.scalo() if o["separato"]]
         o = n[0]
         self.assertEqual(o["totale"], 590)               # 500 + 90, non l'opzione da 60/70 con orari impossibili
-        self.assertEqual(o["totale_stiva"], 830)
+        self.assertEqual(o["totale_stiva"], 710)
         self.assertEqual(o["biglietti"][0]["andata"]["arriva"][11:], "09:15")
         self.assertEqual(o["biglietti"][0]["ritorno"]["parte"][11:], "18:00")
 
@@ -220,9 +230,9 @@ class Prove(unittest.TestCase):
         self.assertEqual(voli.leggi_calendario(d, 10, i, i + timedelta(days=99)), [])
 
     def test_bagaglio(self):
-        self.assertEqual(voli.costo_stiva(["1st checked bag: 60–80"], 2), 160)
-        self.assertEqual(voli.costo_stiva(["1 free carry-on", "1 free checked bag"], 2), 0)
-        self.assertIsNone(voli.costo_stiva(["1 free carry-on"], 2))
+        self.assertEqual(voli.costo_bagaglio(["1st checked bag: 60-80"], "checked"), 80)
+        self.assertEqual(voli.costo_bagaglio(["1 free carry-on", "1st checked bag up to 23 kg free"], "checked"), 0)
+        self.assertIsNone(voli.costo_bagaglio(["1 carry-on bag available for a fee", "1st checked bag available for a fee"], "carry-on"))
 
     # ---- brevi viaggi, Paesi interi, periodi
     def ro(self, **k):
