@@ -1,64 +1,44 @@
 name: Gestisci destinazioni
 on:
+  issues:
+    types: [opened]
   workflow_dispatch:
-    inputs:
-      azione:
-        description: "Cosa vuoi fare"
-        type: choice
-        options: [aggiungi o modifica, sospendi, riattiva, elimina]
-      aeroporto:
-        description: "Codice aeroporto di 3 lettere (es. BKK)"
-        required: true
-      nome:
-        description: "Nome da mostrare (es. Bangkok)"
-      giorni_min:
-        description: "Durata minima in giorni"
-        default: "10"
-      giorni_max:
-        description: "Durata massima in giorni"
-        default: "14"
-      tolleranza:
-        description: "Giorni di scarto (0-3)"
-        default: "2"
-      imperdibile:
-        description: "Imperdibile fino a (euro)"
-        default: "650"
-      molto_interessante:
-        description: "Molto interessante sotto (euro)"
-        default: "800"
-      interessante:
-        description: "Interessante sotto (euro)"
-        default: "1000"
 permissions:
   contents: write
   actions: write
+  issues: write
 concurrency:
-  group: bot-voli
+  group: bot-voli-destinazioni
   cancel-in-progress: false
 jobs:
   aggiorna:
+    # Solo le richieste del proprietario: chiunque può aprire una Issue, ma viene ignorata.
+    if: github.event_name == 'workflow_dispatch' || (github.event.issue.user.login == github.repository_owner && startsWith(github.event.issue.title, 'Destinazione:'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROPRIETARIO: ${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
-      - name: Controlla e salva
-        env:
-          IN_AZIONE: ${{ inputs.azione }}
-          IN_NOME: ${{ inputs.nome }}
-          IN_AEROPORTO: ${{ inputs.aeroporto }}
-          IN_GIORNI_MIN: ${{ inputs.giorni_min }}
-          IN_GIORNI_MAX: ${{ inputs.giorni_max }}
-          IN_TOLLERANZA: ${{ inputs.tolleranza }}
-          IN_IMPERDIBILE: ${{ inputs.imperdibile }}
-          IN_MOLTO_INTERESSANTE: ${{ inputs.molto_interessante }}
-          IN_INTERESSANTE: ${{ inputs.interessante }}
+      - name: Applica le richieste
+        id: applica
         run: |
-          python3 bot/destinazioni.py
+          gh issue list --state open --author "$PROPRIETARIO" --limit 50 --json number,title,body --jq '[.[] | select(.title | startswith("Destinazione:"))]' > /tmp/richieste.json
+          python3 bot/destinazioni.py /tmp/richieste.json
           git config user.name "bot-voli"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git diff --quiet || { git commit -am "Aggiorna destinazioni"; git pull --rebase; git push; }
-      - name: Aggiorna la pagina
+          git add config.json dati/richieste.json
+          git diff --cached --quiet || { git commit -m "Aggiorna destinazioni"; git pull --rebase; git push; }
+          for n in $(jq -r '.[].number' /tmp/richieste.json); do gh issue close "$n"; done
+      - name: Aggiorna la pagina e cerca subito
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run controllo.yml --ref "$GITHUB_REF_NAME" -f modalita="solo pagina"
+          CERCARE: ${{ steps.applica.outputs.cercare }}
+        run: |
+          if [ -n "$CERCARE" ]; then
+            gh workflow run controllo.yml --ref "$GITHUB_REF_NAME" -f modalita=destinazione -f destinazione="$CERCARE"
+          else
+            gh workflow run controllo.yml --ref "$GITHUB_REF_NAME" -f modalita="solo pagina"
+          fi

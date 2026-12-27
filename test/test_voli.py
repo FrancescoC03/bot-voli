@@ -4,7 +4,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bot"))
 import destinazioni, voli
 
-CFG = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text("utf-8"))
+RADICE = Path(__file__).resolve().parent.parent
+LUOGHI = json.loads((RADICE / "sito/luoghi.json").read_text("utf-8"))
+VVI = {"id": "vvi", "nome": "Santa Cruz", "tipo": "aeroporto", "codice": "VVI", "cerca": "VVI", "aeroporti": ["VVI"], "giorni_min": 10, "giorni_max": 14,
+       "tolleranza": 2, "periodo": None, "giorni_partenza": [], "max_scali": 2, "bagaglio": "trolley", "via_madrid": True,
+       "soglie": {"imperdibile": 650, "molto_interessante": 800, "interessante": 1000}, "attiva": True}
+BKK = {**VVI, "id": "bkk", "nome": "Bangkok", "codice": "BKK", "cerca": "BKK", "aeroporti": ["BKK"]}
+RO = {**VVI, "id": "romania", "nome": "Romania", "tipo": "paese", "codice": "RO", "cerca": "/m/06c1y", "aeroporti": ["OTP", "CLJ", "TSR", "IAS"], "giorni_min": 1,
+      "giorni_max": 2, "tolleranza": 0, "periodo": {"dal": "2027-01-01", "al": "2027-02-28"}, "giorni_partenza": [4, 5], "max_scali": 0, "bagaglio": "zaino",
+      "via_madrid": False, "soglie": {"imperdibile": 25, "molto_interessante": 45, "interessante": 80}}
+CFG = {**json.loads((RADICE / "config.json").read_text("utf-8")), "destinazioni": [VVI]}
 ADESSO = datetime(2026, 12, 27, 7, 17, tzinfo=voli.ROMA)
 
 
@@ -33,7 +42,7 @@ class Finta:
             i = date.fromisoformat(p["date_range_start"])
             assert (date.fromisoformat(p["date_range_end"]) - i).days < 200
             return {"prices": [{"outbound_date": str(i + timedelta(days=k)), "return_date": str(i + timedelta(days=k + p["round_trip_days"])),
-                                "price": self.cal[p["departure_id"]] + k} for k in range(30)]}
+                                "price": self.cal["MXP" if p["departure_id"].startswith("/m/") else p["departure_id"]] + k} for k in range(30)]}
         da, a, o, r = p["departure_id"], p["arrival_id"], p["outbound_date"], p["return_date"]
         tipo = "corto" if a == "MAD" else "MAD" if da == "MAD" else "MXP"
         x = self.reale.get(tipo, {"corto": 90, "MAD": 500, "MXP": 900}[tipo])
@@ -76,8 +85,8 @@ class Prove(unittest.TestCase):
     def test_scarto_solo_se_conviene(self):
         s = voli.stato_vuoto()
         def scan(g, p):
-            s["scansioni"][str(g)] = {"giorno": "2026-12-27", "dest": "vvi", "da": "MXP", "giorni": g, "separato": False, "mediana": 1000,
-                                      "migliori": [["2027-04-01", str(date(2027, 4, 1) + timedelta(days=g)), p]]}
+            s["scansioni"][f"vvi|MIL|{g}|{voli.firma(VVI)}"] = {"giorno": "2026-12-27", "dest": "vvi", "da": "MXP", "giorni": g, "separato": False, "mediana": 1000,
+                                      "righe": [["2027-04-01", p]]}
         scan(15, 787), scan(13, 787)
         self.assertEqual((lambda c: (c["ritorno"] - c["andata"]).days)(voli.candidati(CFG, s, ADESSO)[0]), 13)
         scan(15, 700)
@@ -113,7 +122,7 @@ class Prove(unittest.TestCase):
 
     def test_piano_grande_verifica_tutte_le_destinazioni(self):
         cfg = {**copy.deepcopy(CFG), "ricerche_max_al_giorno": 32}
-        cfg["destinazioni"].append({**cfg["destinazioni"][0], "id": "bkk", "aeroporto": "BKK"})
+        cfg["destinazioni"].append(BKK)
         api = Finta(rimaste=1000)
         _, n, _ = gira(api, cfg)
         self.assertLessEqual(api.usate, 32)
@@ -184,29 +193,29 @@ class Prove(unittest.TestCase):
         self.assertTrue(s["ultimo"]["errori"])
 
     def test_ricerche_finite(self):
-        with self.assertRaises(voli.ErroreApi):
+        with self.assertRaises(voli.RicercheFinite):
             gira(Finta(rimaste=0))
 
     def test_un_mese_dentro_il_piano(self):
         s, tot = voli.stato_vuoto(), 0
         cfg = copy.deepcopy(CFG)
-        cfg["destinazioni"].append({**cfg["destinazioni"][0], "id": "bkk", "aeroporto": "BKK", "nome": "Bangkok"})
+        cfg["destinazioni"].append(BKK)
         for g in range(31):
             api = Finta(rimaste=250 - tot)
             gira(api, cfg, s, ADESSO + timedelta(days=g))
             tot += api.usate
         self.assertLessEqual(tot, 250)
-        self.assertEqual(len(s["scansioni"]), len(voli.compiti(cfg)))
+        self.assertEqual(len(s["scansioni"]), len(voli.compiti(cfg, ADESSO.date())))
         self.assertEqual({o["dest"] for o in s["offerte"].values()}, {"vvi", "bkk"})
 
     def test_offerte_scadono(self):
         s, _, _ = gira(Finta())
         self.assertTrue(voli.pagina(CFG, s, ADESSO)["destinazioni"][0]["offerte"])
-        self.assertFalse(voli.pagina(CFG, s, ADESSO + timedelta(hours=49))["destinazioni"][0]["offerte"])
+        self.assertFalse(voli.pagina(CFG, s, ADESSO + timedelta(hours=73))["destinazioni"][0]["offerte"])
 
     def test_dati_sporchi(self):
         i = date(2027, 1, 1)
-        d = {"prices": [{"outbound_date": "2027-01-05", "return_date": "2027-01-15", "price": p} for p in (None, 0, -5, "600", True)]
+        d = {"prices": [{"outbound_date": "2027-01-05", "return_date": "2027-01-15", "price": p} for p in (None, 0, -5, "600", True, 3)]
              + [{"outbound_date": "2027-01-05", "return_date": "2027-01-12", "price": 500}, {"price": 3}]}
         self.assertEqual(voli.leggi_calendario(d, 10, i, i + timedelta(days=99)), [])
 
@@ -215,16 +224,149 @@ class Prove(unittest.TestCase):
         self.assertEqual(voli.costo_stiva(["1 free carry-on", "1 free checked bag"], 2), 0)
         self.assertIsNone(voli.costo_stiva(["1 free carry-on"], 2))
 
-    def test_destinazioni(self):
-        base = {"azione": "aggiungi o modifica", "aeroporto": "bkk", "nome": "Bangkok", "giorni_min": "12", "giorni_max": "16",
-                "imperdibile": "450", "molto_interessante": "550", "interessante": "700"}
-        c = destinazioni.applica(copy.deepcopy(CFG), base)
-        self.assertEqual(c["destinazioni"][1]["giorni_max"], 16)
-        self.assertFalse(destinazioni.applica(c, {"azione": "sospendi", "aeroporto": "BKK"})["destinazioni"][1]["attiva"])
-        self.assertEqual(len(destinazioni.applica(c, {"azione": "elimina", "aeroporto": "BKK"})["destinazioni"]), 1)
-        for k, v in (("aeroporto", "Bangkok"), ("giorni_max", "3"), ("interessante", "100"), ("nome", " "), ("giorni_min", "x")):
-            with self.assertRaises(ValueError):
-                destinazioni.applica(copy.deepcopy(CFG), {**base, k: v})
+    # ---- brevi viaggi, Paesi interi, periodi
+    def ro(self, **k):
+        return {**CFG, "destinazioni": [{**RO, **k}]}
+
+    def test_periodo_e_giorni(self):
+        cfg = self.ro()
+        api = FintaRO()
+        s, n, g = gira(api, cfg)
+        self.assertFalse(g)
+        cal = [p for p in api.log if p["engine"] == "google_flights_calendar"]
+        self.assertEqual({p["round_trip_days"] for p in cal}, {1, 2})
+        self.assertTrue(all(p["date_range_start"] >= "2027-01-01" and p["date_range_end"] == "2027-02-28" and p["arrival_id"] == "/m/06c1y" and p["stops"] == 1 for p in cal))
+        ver = [p for p in api.log if p["engine"] == "google_flights"]
+        self.assertTrue(ver and all(date.fromisoformat(p["outbound_date"]).weekday() in (4, 5) and "bags" not in p for p in ver))
+        o = n[0][1]
+        self.assertTrue(o["completo"])
+        self.assertFalse(o["biglietti"][0]["trolley"])
+        self.assertEqual(o["biglietti"][0]["ritorno"]["da"], o["biglietti"][0]["andata"]["a"])
+        self.assertEqual(o["biglietti"][0]["altri"], {"CLJ": 48})
+
+    def test_periodo_passato(self):
+        api = FintaRO()
+        s, n, g = gira(api, self.ro(), adesso=datetime(2027, 3, 1, 7, tzinfo=voli.ROMA))
+        self.assertEqual((n, g, api.usate), ([], False, 0))
+        self.assertTrue(voli.pagina(self.ro(), s, datetime(2027, 3, 1, 7, tzinfo=voli.ROMA))["destinazioni"][0]["conclusa"])
+
+    def test_almeno_tre_risultati_anche_per_mese(self):
+        s, _, _ = gira(FintaRO(), self.ro())
+        d = voli.pagina(self.ro(), s, ADESSO)["destinazioni"][0]
+        for m in ("2027-01", "2027-02"):
+            self.assertGreaterEqual(len([x for x in d["stime"] if x[0].startswith(m) and date.fromisoformat(x[0]).weekday() in (4, 5)]), 3)
+        s, _, _ = gira(Finta())
+        self.assertGreaterEqual(len(voli.pagina(CFG, s, ADESSO)["destinazioni"][0]["stime"]), 3)
+
+    def test_stime_escludono_smentite_e_scali_separati(self):
+        s, _, _ = gira(Finta(cal={"MXP": 900, "MAD": 100}, rimaste=1000), {**CFG, "ricerche_max_al_giorno": 40})
+        d = voli.pagina(CFG, s, ADESSO)["destinazioni"][0]
+        self.assertTrue(all(x[2] >= 900 for x in d["stime"]))
+        a, r = d["stime"][0][:2]
+        s["verifiche"][f"vvi|MIL|{a}|{r}"] = {"quando": ADESSO.isoformat(), "ok": False}
+        self.assertNotIn([a, r], [x[:2] for x in voli.pagina(CFG, s, ADESSO)["destinazioni"][0]["stime"]])
+
+    def test_calendario_usa_il_prezzo_verificato(self):
+        s, n, _ = gira(Finta(cal={"MXP": 600, "MAD": 2000}, reale={"MXP": 1150}))
+        o = n[0][1]
+        self.assertNotIn([o["andata"], o["ritorno"], 600], [x[:3] for x in voli.pagina(CFG, s, ADESSO)["destinazioni"][0]["stime"]])
+
+    def test_modifica_nasconde_offerte_non_piu_valide(self):
+        s, _, _ = gira(FintaRO(), self.ro())
+        self.assertTrue(voli.pagina(self.ro(), s, ADESSO)["destinazioni"][0]["offerte"])
+        for k in ({"giorni_partenza": [0]}, {"periodo": {"dal": "2027-02-20", "al": "2027-02-28"}}, {"giorni_min": 5, "giorni_max": 6}):
+            self.assertFalse(voli.pagina(self.ro(**k), s, ADESSO)["destinazioni"][0]["offerte"], k)
+        o = voli.pagina(self.ro(bagaglio="trolley"), s, ADESSO)["destinazioni"][0]["offerte"][0]
+        self.assertEqual((o["completo"], o["livello"]), (False, None))
+
+    def test_due_destinazioni_a_turno(self):
+        cfg = {**CFG, "destinazioni": [VVI, RO]}
+        s, viste, tot = voli.stato_vuoto(), {"vvi": 0, "romania": 0, "madrid": 0}, 0
+        for g in range(31):
+            api = FintaRO(rimaste=211 - tot, rinnovo=ADESSO.date() + timedelta(days=31), cal={"MXP": 900, "MAD": 500})
+            _, n, guasto = gira(api, cfg, s, ADESSO + timedelta(days=g))
+            self.assertFalse(guasto)
+            tot += api.usate
+            for _, o in n:
+                viste[o["dest"]] += 1
+                viste["madrid"] += o["separato"]
+        self.assertLessEqual(tot, 211)
+        self.assertTrue(viste["vvi"] >= 8 and viste["romania"] >= 8 and viste["madrid"] >= 3, viste)
+
+    def test_ricerca_immediata(self):
+        cfg = {**CFG, "destinazioni": [VVI, RO]}
+        s, _, _ = gira(FintaRO(), cfg)
+        prima = s["ultimo"]["quando"]
+        api = FintaRO()
+        n, g = voli.esegui(api, cfg, s, ADESSO + timedelta(hours=1), {"romania"})
+        self.assertLessEqual(api.usate, 6)
+        self.assertEqual({k.split("|")[0] for k in s["scansioni"]}, {"vvi", "romania"})
+        self.assertEqual(s["ultimo"]["quando"], prima)      # non sostituisce il giro quotidiano
+
+    def test_stato_vecchio_formato(self):
+        s = voli.stato_vuoto()
+        s["scansioni"] = {"vvi|MXP|10": {"giorno": "2026-12-27", "dest": "vvi", "da": "MXP", "giorni": 10, "separato": False, "mediana": 1000, "migliori": [["2027-04-01", "2027-04-11", 800]]}}
+        gira(Finta(), stato=s)
+        self.assertNotIn("vvi|MXP|10", s["scansioni"])
+
+    # ---- richieste dalla pagina
+    BASE = {"azione": "salva", "id": None, "nome": "Romania", "tipo": "paese", "codice": "RO", "giorni_min": 1, "giorni_max": 2, "tolleranza": 0,
+            "periodo": {"dal": "2027-01-01", "al": "2027-02-28"}, "giorni_partenza": [5, 4], "max_scali": 0, "bagaglio": "zaino", "via_madrid": False,
+            "soglie": {"imperdibile": 25, "molto_interessante": 45, "interessante": 80}, "richiesta": "abc123def4"}
+
+    def issue(self, *r):
+        return [{"number": i, "title": "Destinazione: x", "body": "Premi Create\n\n```json\n" + json.dumps(x) + "\n```"} for i, x in enumerate(r, 1)]
+
+    def test_aggiungi_modifica_elimina(self):
+        c = copy.deepcopy(CFG)
+        e, cercare = destinazioni.elabora(c, LUOGHI, self.issue(self.BASE))
+        self.assertEqual((e[0]["ok"], e[0]["richiesta"], cercare), (True, "abc123def4", ["romania"]))
+        d = c["destinazioni"][1]
+        self.assertEqual((d["cerca"], d["giorni_partenza"]), ("/m/06c1y", [4, 5]))
+        self.assertTrue({"OTP", "CLJ", "TSR", "IAS"} <= set(d["aeroporti"]))
+        self.assertEqual(c["destinazioni"][0], VVI)
+        destinazioni.elabora(c, LUOGHI, self.issue({**self.BASE, "id": "romania", "giorni_max": 3}, {"azione": "sospendi", "id": "vvi"}))
+        self.assertEqual((len(c["destinazioni"]), c["destinazioni"][1]["giorni_max"], c["destinazioni"][0]["attiva"]), (2, 3, False))
+        destinazioni.elabora(c, LUOGHI, self.issue({**self.BASE, "id": "romania", "tipo": "aeroporto", "codice": "SOF", "nome": "Sofia"}))
+        self.assertEqual([d["id"] for d in c["destinazioni"]], ["vvi", "sofia"])
+        destinazioni.elabora(c, LUOGHI, self.issue({"azione": "elimina", "id": "sofia"}))
+        self.assertEqual([d["id"] for d in c["destinazioni"]], ["vvi"])
+
+    def test_richieste_sbagliate_non_rompono(self):
+        cattive = [{"tipo": "paese", "codice": "XX"}, {"codice": 5}, {"giorni_min": 3}, {"giorni_max": "2"}, {"giorni_partenza": [9]}, {"max_scali": 7}, {"bagaglio": "x"},
+                   {"periodo": {"dal": "2027-03-01", "al": "2027-01-01"}}, {"periodo": {"dal": "boh"}}, {"soglie": {"imperdibile": 90, "molto_interessante": 45, "interessante": 80}},
+                   {"soglie": None}, {"nome": "<script>"}, {"nome": ""}, {"id": "non-esiste"}, {"azione": "altro"}, {"tipo": "aeroporto", "codice": "MXP"}]
+        c = copy.deepcopy(CFG)
+        e, cercare = destinazioni.elabora(c, LUOGHI, self.issue(*[{**self.BASE, **x} for x in cattive]) + [{"number": 99, "body": "ciao"}, {"number": 100, "body": None}])
+        self.assertEqual([x for x in e if x["ok"]], [])
+        self.assertEqual((c, cercare), (CFG, []))
+        e, _ = destinazioni.elabora(c, LUOGHI, self.issue({**self.BASE, "codice": "XX"}, self.BASE))
+        self.assertEqual([x["ok"] for x in e], [False, True])
+
+
+class FintaRO(Finta):
+    """Romania: il calendario non dice l'aeroporto, la verifica propone più città."""
+    def __init__(self, rinnovo=None, **k):
+        super().__init__(**k)
+        self.rinnovo = rinnovo
+
+    def conto(self):
+        return {**super().conto(), "plan_renewal_date": str(self.rinnovo) if self.rinnovo else None}
+
+    def cerca(self, **p):
+        if p["arrival_id"] != "/m/06c1y":
+            return super().cerca(**p)
+        self.usate += 1
+        self.log.append(p)
+        if p["engine"] == "google_flights_calendar":
+            i, f = date.fromisoformat(p["date_range_start"]), date.fromisoformat(p["date_range_end"])
+            return {"prices": [{"outbound_date": str(i + timedelta(days=k)), "return_date": str(i + timedelta(days=k + p["round_trip_days"])), "price": 30 + (k * 7) % 90} for k in range((f - i).days + 1)]}
+        o, r = p["outbound_date"], p["return_date"]
+        if "booking_token" in p:
+            return {"booking_options": [{"together": {"book_with": "Wizz Air", "airline": True, "price": 40, "baggage_prices": ["1 carry-on bag available for a fee"]}}]}
+        if "departure_token" in p:
+            return {"best_flights": [volo("CLJ", "BGY", f"{r} 10:00", f"{r} 11:00", 35, booking_token="b"), volo("OTP", "MXP", f"{r} 18:00", f"{r} 20:00", 40, booking_token="b")]}
+        return {"best_flights": [volo("MXP", "OTP", f"{o} 12:00", f"{o} 15:00", 40, departure_token="d"), volo("BGY", "CLJ", f"{o} 12:00", f"{o} 15:00", 48, departure_token="d")]}
 
 
 if __name__ == "__main__":

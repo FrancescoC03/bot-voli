@@ -20,13 +20,17 @@ from zoneinfo import ZoneInfo
 RADICE = Path(__file__).resolve().parent.parent
 ROMA = ZoneInfo("Europe/Rome")
 COSTO_VERIFICA = 3            # ricerche: andata, ritorno, venditori
-VALIDITA_SCANSIONE = 6        # giorni: oltre, i prezzi del calendario si ignorano
-VALIDITA_OFFERTA_ORE = 48     # oltre, un'offerta sparisce dalla pagina
+VALIDITA_SCANSIONE = 10        # giorni: oltre, i prezzi del calendario si ignorano
+VALIDITA_OFFERTA_ORE = 72     # oltre, un'offerta sparisce dalla pagina
 LIVELLI = ("imperdibile", "molto_interessante", "interessante")
 
 
 class ErroreApi(Exception):
     pass
+
+
+class RicercheFinite(Exception):
+    """Quota mensile esaurita: non è un guasto, si riprende al rinnovo."""
 
 
 class NonVerificabile(Exception):
@@ -82,7 +86,7 @@ class SerpApi:
 
 # ------------------------------------------------------------------ utilità
 def prezzo_valido(p):
-    return isinstance(p, (int, float)) and not isinstance(p, bool) and 20 <= p <= 20000
+    return isinstance(p, (int, float)) and not isinstance(p, bool) and 5 <= p <= 20000
 
 
 def livello(prezzo, soglie):
@@ -93,6 +97,33 @@ def livello(prezzo, soglie):
     if prezzo < soglie["interessante"]:
         return "interessante"
     return None
+
+
+def completa(d):
+    """Valori predefiniti: così le destinazioni salvate con versioni precedenti restano valide."""
+    base = {"cerca": d.get("aeroporto"), "aeroporti": [d.get("aeroporto")], "tipo": "aeroporto", "periodo": None,
+            "giorni_partenza": [], "max_scali": 2, "bagaglio": "trolley", "via_madrid": d.get("giorni_min", 0) > 5, "attiva": True}
+    return {**base, **d}
+
+
+def verso_ricerca(d):
+    """Per un Paese si cerca con il codice del Paese, altrimenti con l'elenco degli aeroporti."""
+    return [d["cerca"]] if d["tipo"] == "paese" else d["aeroporti"]
+
+
+def finestra(cfg, d, oggi):
+    """Date di partenza da controllare; None se il periodo scelto è passato o troppo lontano."""
+    anticipo = cfg["anticipo_minimo_giorni"] if d["giorni_max"] > 5 else 2
+    inizio = oggi + timedelta(days=anticipo)
+    fine = inizio + timedelta(days=min(cfg["orizzonte_giorni"], 200) - 1)
+    if d["periodo"]:
+        inizio = max(inizio, date.fromisoformat(d["periodo"]["dal"]))
+        fine = min(fine, date.fromisoformat(d["periodo"]["al"]))
+    return (inizio, fine) if inizio <= fine else None
+
+
+def partenza_ammessa(d, giorno):
+    return not d["giorni_partenza"] or giorno.weekday() in d["giorni_partenza"]
 
 
 def quando(testo):
@@ -107,20 +138,40 @@ def durate(d):
 
 
 # --------------------------------------------------------------- scansione
-def compiti(cfg):
+def valida(d, o):
+    """L'offerta rispetta ancora le preferenze attuali della destinazione?"""
+    a, p = date.fromisoformat(o["andata"]), d["periodo"]
+    scali = max(len(t[x]["scali"]) for t in o["biglietti"] for x in ("andata", "ritorno"))
+    return (o["giorni"] in {g for g, _ in durate(d)} and partenza_ammessa(d, a) and scali <= d["max_scali"]
+            and (not p or p["dal"] <= o["andata"] <= p["al"]) and (d["via_madrid"] or not o["separato"]))
+
+
+def rivaluta(d, o):
+    """Il bagaglio richiesto può essere cambiato dopo la verifica."""
+    completo = d["bagaglio"] == "zaino" or all(t.get("trolley", t["completo"]) for t in o["biglietti"])
+    return {**o, "completo": completo, "livello": livello(o["totale"], d["soglie"]) if completo else None}
+
+
+def firma(d):
+    """Cambia quando cambia ciò che si cerca: le vecchie scansioni non valgono più."""
+    p = d["periodo"] or {}
+    return f"{d['cerca']},{d['max_scali']},{p.get('dal', '')},{p.get('al', '')}"
+
+
+def compiti(cfg, oggi):
     lista = []
     for d in cfg["destinazioni"]:
-        if not d.get("attiva", True):
+        if not d["attiva"] or not finestra(cfg, d, oggi):
             continue
         for g, principale in durate(d):
-            lista.append({"chiave": f"{d['id']}|{cfg['partenza_calendario']}|{g}", "dest": d, "da": cfg["partenza_calendario"],
+            lista.append({"chiave": f"{d['id']}|MIL|{g}|{firma(d)}", "dest": d, "da": "MIL", "codice": cfg["partenza_calendario"],
                           "giorni": g, "peso": 2 if principale else 1, "separato": False})
-        for scalo in cfg["scali_separati"]:
-            if scalo == d["aeroporto"]:
+        for scalo in cfg["scali_separati"] if d["via_madrid"] else []:
+            if scalo in d["aeroporti"]:
                 continue
             for g, principale in durate(d):
                 if principale:
-                    lista.append({"chiave": f"{d['id']}|{scalo}|{g}", "dest": d, "da": scalo,
+                    lista.append({"chiave": f"{d['id']}|{scalo}|{g}|{firma(d)}", "dest": d, "da": scalo, "codice": scalo,
                                   "giorni": g, "peso": 1, "separato": True})
     return lista
 
@@ -147,18 +198,23 @@ def leggi_calendario(dati, giorni, inizio, fine):
 
 
 def scansiona(api, cfg, compito, oggi):
-    inizio = oggi + timedelta(days=cfg["anticipo_minimo_giorni"])
-    fine = inizio + timedelta(days=min(cfg["orizzonte_giorni"], 200) - 1)
-    dati = api.cerca(engine="google_flights_calendar", type=1, departure_id=compito["da"],
-                     arrival_id=compito["dest"]["aeroporto"], round_trip_days=compito["giorni"],
+    d = compito["dest"]
+    inizio, fine = finestra(cfg, d, oggi)
+    dati = api.cerca(engine="google_flights_calendar", type=1, departure_id=compito["codice"],
+                     arrival_id=d["cerca"], round_trip_days=compito["giorni"],
                      date_range_start=inizio.isoformat(), date_range_end=fine.isoformat(),
-                     stops=cfg["max_scali"] + 1)
+                     stops=d["max_scali"] + 1)
     righe = leggi_calendario(dati, compito["giorni"], inizio, fine)
     if dati.get("prices") and not righe:
         raise ErroreApi("calendario in un formato inatteso")
-    return {"giorno": oggi.isoformat(), "dest": compito["dest"]["id"], "da": compito["da"], "giorni": compito["giorni"],
+    return {"giorno": oggi.isoformat(), "dest": d["id"], "da": compito["da"], "giorni": compito["giorni"],
             "separato": compito["separato"], "mediana": round(statistics.median(r[2] for r in righe)) if righe else None,
-            "migliori": righe[:12]}
+            "righe": [[a, p] for a, _, p in righe]}
+
+
+def righe_scansione(s):
+    for a, p in s["righe"]:
+        yield a, (date.fromisoformat(a) + timedelta(days=s["giorni"])).isoformat(), p
 
 
 # ---------------------------------------------------------------- verifica
@@ -248,16 +304,34 @@ def leggi_venditori(dati, affidabili):
     return esito
 
 
-def verifica(api, cfg, da, verso, andata, ritorno, extra=None, filtro_andata=None, filtro_ritorno=None):
-    base = {"engine": "google_flights", "type": 1, "departure_id": ",".join(da), "arrival_id": ",".join(verso),
+def altri_aeroporti(proposte, da, verso, giorno, scelto):
+    """Stesse date, altri aeroporti della destinazione: prezzo più basso visto per ciascuno."""
+    esito = {}
+    for it in proposte:
+        try:
+            arrivo = scegli([it], da, verso, giorno)["flights"][-1]["arrival_airport"]["id"]
+        except NonVerificabile:
+            continue
+        if arrivo != scelto:
+            esito[arrivo] = min(it["price"], esito.get(arrivo, it["price"]))
+    return dict(sorted(esito.items(), key=lambda x: x[1])[:5])
+
+
+def verifica(api, cfg, d, da, verso, andata, ritorno, extra=None, cerca_verso=None, filtro_andata=None, filtro_ritorno=None):
+    base = {"engine": "google_flights", "type": 1, "departure_id": ",".join(da), "arrival_id": ",".join(cerca_verso or verso),
             "outbound_date": andata.isoformat(), "return_date": ritorno.isoformat(), "sort_by": 2,
-            "stops": cfg["max_scali"] + 1, "bags": 1, "deep_search": "true", "no_cache": "true", **(extra or {})}
+            "stops": d["max_scali"] + 1, "deep_search": "true", "no_cache": "true", **(extra or {})}
+    zaino = d["bagaglio"] == "zaino"
+    if not zaino:
+        base["bags"] = 1
     d1 = api.cerca(**base)
-    a = scegli((d1.get("best_flights") or []) + (d1.get("other_flights") or []), da, verso, andata, filtro_andata)
+    proposte = (d1.get("best_flights") or []) + (d1.get("other_flights") or [])
+    a = scegli(proposte, da, verso, andata, filtro_andata)
+    arrivo = a["flights"][-1]["arrival_airport"]["id"]
     if not a.get("departure_token"):
         raise NonVerificabile("ritorno non disponibile")
     d2 = api.cerca(**base, departure_token=a["departure_token"])
-    r = scegli((d2.get("best_flights") or []) + (d2.get("other_flights") or []), verso, da, ritorno, filtro_ritorno)
+    r = scegli((d2.get("best_flights") or []) + (d2.get("other_flights") or []), [arrivo], da, ritorno, filtro_ritorno)      # si riparte da dove si è atterrati
     if not r.get("booking_token"):
         raise NonVerificabile("nessun venditore")
     d3 = api.cerca(**base, booking_token=r["booking_token"])
@@ -273,19 +347,20 @@ def verifica(api, cfg, da, verso, andata, ritorno, extra=None, filtro_andata=Non
     con_stiva = min((max(v[0], prezzo) + v[1] for v in venditori if v[1] is not None), default=None) if completo else None
     link = d3.get("search_metadata", {}).get("google_flights_url", "")
     return {"prezzo": round(prezzo), "con_stiva": round(con_stiva) if con_stiva is not None else None,
-            "venditore": nome, "completo": completo, "andata": tratta(a), "ritorno": tratta(r),
+            "venditore": nome, "completo": completo or zaino, "trolley": completo,
+            "altri": altri_aeroporti(proposte, da, verso, andata, arrivo), "andata": tratta(a), "ritorno": tratta(r),
             "link": link if link.startswith("https://www.google.com/") else "https://www.google.com/travel/flights"}
 
 
 def verifica_diretta(api, cfg, c):
-    o = verifica(api, cfg, cfg["partenze"], [c["verso"]], c["andata"], c["ritorno"])
+    o = verifica(api, cfg, c["dest"], cfg["partenze"], c["dest"]["aeroporti"], c["andata"], c["ritorno"], cerca_verso=verso_ricerca(c["dest"]))
     return {"totale": o["prezzo"], "totale_stiva": o["con_stiva"], "completo": o["completo"], "biglietti": [o]}
 
 
 def verifica_separata(api, cfg, c):
     """Lungo raggio dallo scalo + volo Milano-scalo, con margine di sicurezza."""
     margine, attesa = timedelta(hours=cfg["ore_minime_scalo_separato"]), timedelta(hours=cfg["ore_massime_scalo_separato"])
-    lungo = verifica(api, cfg, [c["da"]], [c["verso"]], c["andata"], c["ritorno"])
+    lungo = verifica(api, cfg, c["dest"], [c["da"]], c["dest"]["aeroporti"], c["andata"], c["ritorno"], cerca_verso=verso_ricerca(c["dest"]))
     if lungo["prezzo"] >= c["tetto"]:
         raise NonVerificabile("non conviene rispetto al biglietto unico")
     parte, torna = quando(lungo["andata"]["parte"]), quando(lungo["ritorno"]["arriva"])
@@ -293,7 +368,7 @@ def verifica_separata(api, cfg, c):
     if limite_arrivo.date() != parte.date() or limite_arrivo.hour < 9 or limite_ripartenza.date() != torna.date() or limite_ripartenza.hour > 21:
         raise NonVerificabile("servirebbe una notte allo scalo")
     corto = verifica(
-        api, cfg, cfg["partenze"], [c["da"]], parte.date(), torna.date(),
+        api, cfg, c["dest"], cfg["partenze"], [c["da"]], parte.date(), torna.date(),
         extra={"stops": 1, "outbound_times": f"0,{limite_arrivo.hour}",
                "return_times": f"{limite_ripartenza.hour},{min(23, torna.hour + cfg['ore_massime_scalo_separato'])}"},
         filtro_andata=lambda i: parte - attesa <= quando(i["flights"][-1]["arrival_airport"]["time"]) <= limite_arrivo,
@@ -314,22 +389,28 @@ def chiave_candidato(c):
 def candidati(cfg, stato, adesso):
     """Date da verificare, dalla più promettente. Quelle già verificate di recente si saltano."""
     oggi = adesso.date()
-    dest = {d["id"]: d for d in cfg["destinazioni"] if d.get("attiva", True)}
+    attuali = compiti(cfg, oggi)
+    dest, chiavi = {c["dest"]["id"]: c["dest"] for c in attuali}, {c["chiave"] for c in attuali}
     migliori_diretti, lista = {}, []
-    for s in stato["scansioni"].values():
-        if s["dest"] not in dest or (oggi - date.fromisoformat(s["giorno"])).days > VALIDITA_SCANSIONE:
+    for k, s in stato["scansioni"].items():
+        if k not in chiavi or (oggi - date.fromisoformat(s["giorno"])).days > VALIDITA_SCANSIONE:
             continue
-        for a, r, p in s["migliori"]:
-            if date.fromisoformat(a) < oggi + timedelta(days=2):
+        buone = 0
+        for a, r, p in righe_scansione(s):       # già in ordine di prezzo
+            giorno = date.fromisoformat(a)
+            if giorno < oggi + timedelta(days=2) or not partenza_ammessa(dest[s["dest"]], giorno):
                 continue
-            c = {"dest": dest[s["dest"]], "da": s["da"], "verso": dest[s["dest"]]["aeroporto"], "separato": s["separato"],
+            buone += 1
+            if buone > 12:
+                break
+            c = {"dest": dest[s["dest"]], "da": s["da"], "separato": s["separato"],
                  "andata": date.fromisoformat(a), "ritorno": date.fromisoformat(r), "stima": p, "mediana": s["mediana"]}
             lista.append(c)
             if not s["separato"]:
                 migliori_diretti[s["dest"]] = min(p, migliori_diretti.get(s["dest"], 10**9))
     # Prima un biglietto unico da Milano aggiornato, poi le combinazioni con scalo separato.
-    coperte = {o["dest"] for o in stato["offerte"].values() if not o["separato"] and o["completo"]
-               and (adesso - datetime.fromisoformat(o["verificata"])).total_seconds() < 36 * 3600}
+    coperte = {o["dest"] for o in stato["offerte"].values() if not o["separato"] and o["dest"] in dest and valida(dest[o["dest"]], o) and o["completo"]
+               and (adesso - datetime.fromisoformat(o["verificata"])).total_seconds() < VALIDITA_OFFERTA_ORE * 3600}
     utili = []
     for c in lista:
         prec = stato["verifiche"].get(chiave_candidato(c))
@@ -361,7 +442,7 @@ def carica(percorso, predefinito):
 def salva(percorso, dati):
     percorso.parent.mkdir(parents=True, exist_ok=True)
     tmp = percorso.with_suffix(".tmp")
-    tmp.write_text(json.dumps(dati, ensure_ascii=False, indent=1), "utf-8")
+    tmp.write_text(json.dumps(dati, ensure_ascii=False, separators=(",", ":")), "utf-8")
     tmp.replace(percorso)
 
 
@@ -370,32 +451,42 @@ def stato_vuoto():
 
 
 def budget_giornaliero(conto, cfg, oggi):
+    """(ricerche per oggi, rimaste, giorni al rinnovo o None)"""
     rimaste = int(conto.get("total_searches_left") or 0)
     mese = int(conto.get("searches_per_month") or 250)
     tetto = cfg.get("ricerche_max_al_giorno") or max(1, mese // 31)
-    rinnovo = conto.get("plan_renewal_date")
-    if rinnovo:
-        try:
-            giorni = max(1, (date.fromisoformat(str(rinnovo)[:10]) - oggi).days)
-            tetto = min(tetto, max(1, rimaste // giorni))
-        except ValueError:
-            pass
-    return min(tetto, rimaste), rimaste
+    giorni = None
+    try:
+        giorni = max(1, (date.fromisoformat(str(conto.get("plan_renewal_date"))[:10]) - oggi).days)
+        tetto = min(tetto, max(1, rimaste // giorni))
+    except ValueError:
+        pass
+    return min(tetto, rimaste), rimaste, giorni
 
 
-def esegui(api, cfg, stato, adesso):
+def esegui(api, cfg, stato, adesso, solo=None):
+    """Giro completo; con solo={id} cerca subito le destinazioni appena aggiunte o modificate."""
     oggi = adesso.date()
     errori, fatte, riuscite = [], 0, 0
-    budget, rimaste = budget_giornaliero(api.conto(), cfg, oggi)
+    budget, rimaste, al_rinnovo = budget_giornaliero(api.conto(), cfg, oggi)
     if budget < 1:
-        raise ErroreApi("ricerche mensili esaurite")
+        raise RicercheFinite()
+    if solo:
+        cfg = {**cfg, "destinazioni": [d for d in cfg["destinazioni"] if d["id"] in solo]}
+        budget = min(rimaste, 6 * len(cfg["destinazioni"]))
 
     # Riserva per le verifiche: 6 se in cima c'è un viaggio con scalo separato, altrimenti 3.
-    prima = candidati(cfg, stato, adesso)
-    riserva = COSTO_VERIFICA * (2 if prima and prima[0]["separato"] else 1)
-    if riserva > COSTO_VERIFICA and rimaste > riserva:
+    turni, ultima = {}, {}
+    for k, v in stato["verifiche"].items():
+        idd = k.split("|")[0]
+        ultima[idd] = max(v["quando"], ultima.get(idd, ""))
+    turno = lambda x: (turni.get(x["dest"]["id"], 0), ultima.get(x["dest"]["id"], ""), x["ordine"])
+    prima = min(candidati(cfg, stato, adesso), key=turno, default=None)
+    riserva = COSTO_VERIFICA * (2 if prima and prima["separato"] else 1)
+    margine = rimaste - riserva - 1 >= 3 * ((al_rinnovo or 1) - 1)      # restano ricerche per gli altri giorni
+    if riserva > COSTO_VERIFICA and rimaste > riserva and margine and not solo:
         budget = max(budget, riserva + 1)      # altrimenti con poche ricerche al giorno lo scalo non si verificherebbe mai
-    for c in ordina_compiti(compiti(cfg), stato["scansioni"], oggi)[:max(1, min(budget - riserva, -(-budget * 6 // 10)))]:
+    for c in ordina_compiti(compiti(cfg, oggi), stato["scansioni"], oggi)[:max(1, min(budget - riserva, -(-budget * 6 // 10)))]:
         fatte += 1
         try:
             stato["scansioni"][c["chiave"]] = scansiona(api, cfg, c, oggi)
@@ -404,13 +495,13 @@ def esegui(api, cfg, stato, adesso):
             errori.append(f"{c['dest']['nome']}, {c['giorni']} giorni da {c['da']}: {e}")
 
     # Verifiche: una destinazione alla volta, così nessuna resta indietro.
-    nuove, provate, turni = [], set(), {}
+    nuove, provate = [], set()
     while True:
         lista = [c for c in candidati(cfg, stato, adesso) if chiave_candidato(c) not in provate
                  and api.usate + COSTO_VERIFICA * (2 if c["separato"] else 1) <= budget]
         if not lista:
             break
-        c = min(lista, key=lambda x: (turni.get(x["dest"]["id"], 0), x["ordine"]))
+        c = min(lista, key=turno)
         idd = c["dest"]["id"]
         turni[idd] = turni.get(idd, 0) + 1
         provate.add(chiave_candidato(c))
@@ -431,25 +522,36 @@ def esegui(api, cfg, stato, adesso):
             stato["offerte"][k] = offerta
             nuove.append((k, offerta))
 
+    if solo:
+        stato["ultimo"] = {**(stato["ultimo"] or {}), "ricerche_rimaste": max(0, rimaste - api.usate)} if stato["ultimo"] else None
+        aggiorna_storico(cfg, stato, oggi)
+        if errori and not riuscite:
+            raise ErroreApi(errori[0])
+        return nuove, False
     pulisci(cfg, stato, adesso)
-    for d in cfg["destinazioni"]:
-        validi = [o["totale"] for o in stato["offerte"].values() if o["dest"] == d["id"] and o["completo"]]
-        if validi:
-            storia = [x for x in stato["storico"].get(d["id"], []) if x[0] != oggi.isoformat()]
-            stato["storico"][d["id"]] = (storia + [[oggi.isoformat(), min(validi)]])[-365:]
-    guasto = riuscite == 0 or len(errori) > max(1, fatte // 2)
+    aggiorna_storico(cfg, stato, oggi)
+    guasto = bool(fatte) and (riuscite == 0 or len(errori) > max(1, fatte // 2))
     stato["ultimo"] = {"quando": adesso.isoformat(), "scansioni": riuscite, "verifiche": len(nuove), "errori": errori,
                        "ricerche_usate": api.usate, "ricerche_rimaste": max(0, rimaste - api.usate), "guasto": guasto}
     return nuove, guasto
 
 
+def aggiorna_storico(cfg, stato, oggi):
+    for d in cfg["destinazioni"]:
+        validi = [o["totale"] for o in stato["offerte"].values() if o["dest"] == d["id"] and valida(d, o) and rivaluta(d, o)["completo"]]
+        if validi:
+            storia = [x for x in stato["storico"].get(d["id"], []) if x[0] != oggi.isoformat()]
+            stato["storico"][d["id"]] = (storia + [[oggi.isoformat(), min(validi)]])[-365:]
+
+
 def pulisci(cfg, stato, adesso):
     attive = {d["id"] for d in cfg["destinazioni"]}
-    chiavi = {c["chiave"] for c in compiti(cfg)}
+    chiavi = {c["chiave"] for c in compiti(cfg, adesso.date())}
+    sospese = {d["id"] for d in cfg["destinazioni"] if not d["attiva"]}
     vecchia = lambda t, ore: (adesso - datetime.fromisoformat(t)).total_seconds() > ore * 3600
     stato["offerte"] = {k: o for k, o in stato["offerte"].items() if o["dest"] in attive and not vecchia(o["verificata"], VALIDITA_OFFERTA_ORE)}
     stato["verifiche"] = {k: v for k, v in stato["verifiche"].items() if not vecchia(v["quando"], 24 * 7)}
-    stato["scansioni"] = {k: s for k, s in stato["scansioni"].items() if k in chiavi}
+    stato["scansioni"] = {k: s for k, s in stato["scansioni"].items() if k in chiavi or s["dest"] in sospese}
     stato["storico"] = {k: s for k, s in stato["storico"].items() if k in attive}
 
 
@@ -469,7 +571,7 @@ def prepara_avviso(cfg, stato, nuove):
         if not o["completo"] or livello(o["totale"], dest[o["dest"]]["soglie"]) != "imperdibile":
             continue
         gia = stato["avvisi"].get(k)
-        if gia is not None and o["totale"] > gia - 20:
+        if gia is not None and o["totale"] > gia - min(20, gia * 0.1):
             continue
         stato["avvisi"][k] = o["totale"]
         scelte.append(o)
@@ -483,6 +585,8 @@ def prepara_avviso(cfg, stato, nuove):
                   f"- **Con bagaglio da stiva:** " + (f"al massimo {euro(o['totale_stiva'])}" if o["totale_stiva"] is not None else "a pagamento o non specificato, controlla il costo dal venditore")]
         for b in o["biglietti"]:
             righe.append(f"- **{b['andata']['da']} → {b['andata']['a']}** con {', '.join(b['andata']['compagnie'])}: {euro(b['prezzo'])} su {b['venditore']} — [apri il volo]({b['link']})")
+        if not all(b.get("trolley", True) for b in o["biglietti"]):
+            righe.append("- Prezzo con il solo zaino piccolo: il trolley si paga a parte.")
         if o["separato"]:
             righe.append(f"- ⚠️ Due biglietti separati con cambio a {o['scalo']}: se perdi la coincidenza, il secondo volo non è protetto.")
         if o["anomalo"]:
@@ -492,22 +596,50 @@ def prepara_avviso(cfg, stato, nuove):
     return {"titolo": f"Imperdibile: {dest[p['dest']]['nome']} a {euro(p['totale'])}", "testo": "\n".join(righe)}
 
 
+def stime(cfg, stato, d, oggi):
+    """Per ogni giorno di partenza il prezzo più basso del calendario: [partenza, ritorno, prezzo, letto il].
+
+    Sono prezzi NON verificati: la pagina li mostra sempre come tali.
+    """
+    smentite = {tuple(k.split("|")[2:4]) for k, v in stato["verifiche"].items() if not v["ok"] and k.startswith(d["id"] + "|MIL|")}
+    verificate = {(o["andata"], o["ritorno"]): o["totale"] for o in stato["offerte"].values()
+                  if o["dest"] == d["id"] and not o["separato"] and valida(d, o) and rivaluta(d, o)["completo"]}
+    chiavi = {c["chiave"] for c in compiti(cfg, oggi)}
+    migliori = {}
+    for k, s in stato["scansioni"].items():
+        if s["dest"] != d["id"] or s["separato"] or k not in chiavi or (oggi - date.fromisoformat(s["giorno"])).days > VALIDITA_SCANSIONE:
+            continue
+        principale = d["giorni_min"] <= s["giorni"] <= d["giorni_max"]
+        for a, r, p in righe_scansione(s):
+            if (a, r) in smentite or date.fromisoformat(a) < oggi + timedelta(days=1):
+                continue
+            p = verificate.get((a, r), p)        # il prezzo confermato vale più di quello del calendario
+            peso = p + (0 if principale else d["soglie"]["interessante"] * 0.03)
+            if a not in migliori or peso < migliori[a][0]:
+                migliori[a] = (peso, [a, r, p, s["giorno"]])
+    return [v[1] for _, v in sorted(migliori.items())]
+
+
 def pagina(cfg, stato, adesso):
     pulisci(cfg, stato, adesso)
-    dest = []
+    oggi, dest = adesso.date(), []
     for d in cfg["destinazioni"]:
-        offerte = sorted((o for o in stato["offerte"].values() if o["dest"] == d["id"]), key=lambda o: (not o["completo"], o["totale"]))
-        mie = [c for c in compiti(cfg) if c["dest"]["id"] == d["id"]]
-        dest.append({**d, "offerte": [{**o, "livello": livello(o["totale"], d["soglie"]) if o["completo"] else None} for o in offerte],
-                     "storico": stato["storico"].get(d["id"], []),
+        offerte = sorted((rivaluta(d, o) for o in stato["offerte"].values() if o["dest"] == d["id"] and valida(d, o)), key=lambda o: (not o["completo"], o["totale"]))
+        mie = [c for c in compiti(cfg, oggi) if c["dest"]["id"] == d["id"]]
+        dest.append({**d, "offerte": offerte,
+                     "stime": stime(cfg, stato, d, oggi) if d["attiva"] else [], "storico": stato["storico"].get(d["id"], []),
+                     "conclusa": finestra(cfg, d, oggi) is None,
                      "copertura": [sum(1 for c in mie if c["chiave"] in stato["scansioni"]), len(mie)]})
     return {"generata": adesso.isoformat(), "ultimo": stato["ultimo"], "destinazioni": dest,
-            "repo": os.environ.get("GITHUB_REPOSITORY", "")}
+            "richieste": carica(RADICE / "dati/richieste.json", []), "repo": os.environ.get("GITHUB_REPOSITORY", "")}
 
 
 def main(argomenti):
     adesso = datetime.now(ROMA).replace(microsecond=0)
     cfg = carica(RADICE / "config.json", None)
+    cfg["destinazioni"] = [completa(d) for d in cfg["destinazioni"]]
+    solo = os.environ.get("DESTINAZIONE", "").split(",")
+    solo = {x.strip() for x in solo if x.strip()} or None
     f_stato, f_pagina, uscita = RADICE / "dati/stato.json", RADICE / "sito/dati.json", RADICE / "uscita"
     stato = {**stato_vuoto(), **carica(f_stato, {})}
     if "--solo-pagina" in argomenti:
@@ -523,13 +655,22 @@ def main(argomenti):
     try:
         if not chiave:
             raise ErroreApi("manca la chiave SERPAPI_KEY nei Secrets di GitHub")
-        nuove, guasto = esegui(SerpApi(chiave), cfg, stato, adesso)
+        nuove, guasto = esegui(SerpApi(chiave), cfg, stato, adesso, solo)
         avviso = prepara_avviso(cfg, stato, nuove)
         if avviso:
             uscita.mkdir(exist_ok=True)
             (uscita / "titolo.txt").write_text(avviso["titolo"], "utf-8")
             (uscita / "testo.md").write_text(avviso["testo"], "utf-8")
+    except RicercheFinite:
+        guasto = False
+        stato["ultimo"] = {"quando": adesso.isoformat(), "scansioni": 0, "verifiche": 0, "errori": [], "finite": True,
+                           "ricerche_usate": 0, "ricerche_rimaste": 0, "guasto": False}
     except ErroreApi as e:
+        if solo:                # il giro quotidiano riproverà: nessun allarme
+            print("Ricerca immediata non riuscita:", e)
+            salva(f_stato, stato)
+            salva(f_pagina, pagina(cfg, stato, adesso))
+            return 0
         guasto = True
         stato["ultimo"] = {"quando": adesso.isoformat(), "scansioni": 0, "verifiche": 0, "errori": [str(e)],
                            "ricerche_usate": 0, "ricerche_rimaste": None, "guasto": True}
