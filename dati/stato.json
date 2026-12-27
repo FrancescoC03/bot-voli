@@ -985,6 +985,10 @@
   "vvi|MXP|2027-04-06|2027-04-19": {
    "quando": "2026-12-27T02:46:03+01:00",
    "ok": true
+  },
+  "vvi|MAD|2027-04-12|2027-04-22": {
+   "quando": "2026-12-27T02:46:45+01:00",
+   "ok": true
   }
  },
  "offerte": {
@@ -1073,6 +1077,117 @@
    "scalo": null,
    "verificata": "2026-12-27T02:46:03+01:00",
    "anomalo": false
+  },
+  "vvi|MAD|2027-04-12|2027-04-22": {
+   "totale": 683,
+   "totale_stiva": null,
+   "completo": false,
+   "attese": [
+    490,
+    575
+   ],
+   "biglietti": [
+    {
+     "prezzo": 80,
+     "con_stiva": null,
+     "venditore": "Wizz Air",
+     "completo": false,
+     "andata": {
+      "parte": "2027-04-12 06:40",
+      "da": "MXP",
+      "arriva": "2027-04-12 09:10",
+      "a": "MAD",
+      "scali": [],
+      "minuti": 150,
+      "soste": [],
+      "compagnie": [
+       "Wizz Air"
+      ],
+      "voli": [
+       "W4 6451"
+      ]
+     },
+     "ritorno": {
+      "parte": "2027-04-23 09:55",
+      "da": "MAD",
+      "arriva": "2027-04-23 12:10",
+      "a": "MXP",
+      "scali": [],
+      "minuti": 135,
+      "soste": [],
+      "compagnie": [
+       "Wizz Air"
+      ],
+      "voli": [
+       "W4 6452"
+      ]
+     },
+     "link": "https://www.google.com/travel/flights?hl=en&gl=it&curr=EUR&tfs=CBwQAhpYEgoyMDI3LTA0LTEyIiAKA01YUBIKMjAyNy0wNC0xMhoDTUFEKgJXNDIENjQ1MSgAQABIDWoHCAESA01YUGoHCAESA0xJTmoHCAESA0JHWXIHCAESA01BRBpYEgoyMDI3LTA0LTIzIiAKA01BRBIKMjAyNy0wNC0yMxoDTVhQKgJXNDIENjQ1MigAQARICmoHCAESA01BRHIHCAESA01YUHIHCAESA0xJTnIHCAESA0JHWUABSAFqAhABcAGYAQE&tfu=EgIIAg"
+    },
+    {
+     "prezzo": 603,
+     "con_stiva": null,
+     "venditore": "Trip.com",
+     "completo": true,
+     "andata": {
+      "parte": "2027-04-12 17:20",
+      "da": "MAD",
+      "arriva": "2027-04-13 02:30",
+      "a": "VVI",
+      "scali": [
+       "BOG"
+      ],
+      "minuti": 910,
+      "soste": [
+       {
+        "id": "BOG",
+        "minuti": 60,
+        "notte": false
+       }
+      ],
+      "compagnie": [
+       "Avianca"
+      ],
+      "voli": [
+       "AV 11",
+       "AV 167"
+      ]
+     },
+     "ritorno": {
+      "parte": "2027-04-22 03:35",
+      "da": "VVI",
+      "arriva": "2027-04-23 00:20",
+      "a": "MAD",
+      "scali": [
+       "BOG"
+      ],
+      "minuti": 885,
+      "soste": [
+       {
+        "id": "BOG",
+        "minuti": 75,
+        "notte": false
+       }
+      ],
+      "compagnie": [
+       "Avianca"
+      ],
+      "voli": [
+       "AV 166",
+       "AV 46"
+      ]
+     },
+     "link": "https://www.google.com/travel/flights?hl=en&gl=it&curr=EUR&tfs=CBwQAhphEgoyMDI3LTA0LTEyIh4KA01BRBIKMjAyNy0wNC0xMhoDQk9HKgJBVjICMTEiHwoDQk9HEgoyMDI3LTA0LTEyGgNWVkkqAkFWMgMxNjcoAmoHCAESA01BRHIHCAESA1ZWSRphEgoyMDI3LTA0LTIyIh8KA1ZWSRIKMjAyNy0wNC0yMhoDQk9HKgJBVjIDMTY2Ih4KA0JPRxIKMjAyNy0wNC0yMhoDTUFEKgJBVjICNDYoAmoHCAESA1ZWSXIHCAESA01BREABSAFqAhABcAGYAQE&tfu=EgIIAg"
+    }
+   ],
+   "dest": "vvi",
+   "giorni": 10,
+   "andata": "2027-04-12",
+   "ritorno": "2027-04-22",
+   "separato": true,
+   "scalo": "MAD",
+   "verificata": "2026-12-27T02:46:45+01:00",
+   "anomalo": false
   }
  },
  "storico": {
@@ -1085,12 +1200,12 @@
  },
  "avvisi": {},
  "ultimo": {
-  "quando": "2026-12-27T02:46:03+01:00",
-  "scansioni": 4,
+  "quando": "2026-12-27T02:46:45+01:00",
+  "scansioni": 1,
   "verifiche": 1,
   "errori": [],
   "ricerche_usate": 7,
-  "ricerche_rimaste": 214,
+  "ricerche_rimaste": 211,
   "guasto": false
  },
  "guasti_di_fila": 0
