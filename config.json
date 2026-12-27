@@ -46,6 +46,51 @@
         "interessante": 1000
       },
       "attiva": true
+    },
+    {
+      "id": "romania",
+      "nome": "Romania",
+      "tipo": "paese",
+      "codice": "RO",
+      "cerca": "/m/06c1y",
+      "aeroporti": [
+        "ARW",
+        "BAY",
+        "BBU",
+        "BCM",
+        "CLJ",
+        "CND",
+        "CRA",
+        "GHV",
+        "IAS",
+        "OMR",
+        "OTP",
+        "SBZ",
+        "SCV",
+        "SUJ",
+        "TGM",
+        "TSR"
+      ],
+      "giorni_min": 1,
+      "giorni_max": 2,
+      "tolleranza": 0,
+      "periodo": {
+        "dal": "2027-01-01",
+        "al": "2027-02-28"
+      },
+      "giorni_partenza": [
+        4,
+        5
+      ],
+      "max_scali": 0,
+      "bagaglio": "zaino",
+      "via_madrid": false,
+      "soglie": {
+        "imperdibile": 25,
+        "molto_interessante": 45,
+        "interessante": 80
+      },
+      "attiva": true
     }
   ]
 }
