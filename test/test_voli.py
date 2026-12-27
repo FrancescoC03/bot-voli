@@ -342,6 +342,37 @@ class Prove(unittest.TestCase):
         destinazioni.elabora(c, LUOGHI, self.issue({"azione": "elimina", "id": "sofia"}))
         self.assertEqual([d["id"] for d in c["destinazioni"]], ["vvi"])
 
+    def test_controllo_manuale_dalla_pagina(self):
+        c = copy.deepcopy(CFG)
+        e, cercare = destinazioni.elabora(c, LUOGHI, self.issue({"azione": "controlla", "id": None, "richiesta": "abc123def4"}, {"azione": "controlla", "id": "vvi"}, {"azione": "controlla", "id": "boh"}))
+        self.assertEqual(([x["ok"] for x in e], [x.get("ricontrolla") for x in e], cercare, c), ([True, True, False], ["", "vvi", None], [], CFG))
+        self.assertEqual(e[0]["richiesta"], "abc123def4")
+
+    def test_ricontrolla_riconferma_il_prezzo_mostrato(self):
+        s, n, _ = gira(Finta())
+        k = n[0][0]
+        dopo = ADESSO + timedelta(hours=2)
+        api = Finta(reale={"MXP": 990})
+        n2, _ = voli.esegui(api, CFG, copy.deepcopy(s), dopo)
+        self.assertNotIn(k, [x[0] for x in n2])                 # il giro normale passa a date nuove
+        n2, g = voli.esegui(Finta(reale={"MXP": 990}), CFG, s, dopo, {"vvi"}, True)
+        self.assertFalse(g)
+        self.assertEqual(n2[0][0], k)                           # il manuale riconferma quella già vista
+        self.assertEqual(s["offerte"][k]["totale"], 990)
+
+    def test_ricontrolla_tutte(self):
+        cfg = {**CFG, "destinazioni": [VVI, RO]}
+        s, _, _ = gira(FintaRO(cal={"MXP": 900, "MAD": 500}), cfg)
+        for _ in range(2):
+            api = FintaRO(cal={"MXP": 900, "MAD": 500})
+            n, g = voli.esegui(api, cfg, s, ADESSO + timedelta(hours=3), None, True)
+            self.assertEqual(({o["dest"] for _, o in n}, g, api.usate <= 8), ({"vvi", "romania"}, False, True))
+            self.assertFalse(any(o["separato"] for _, o in n))
+        # il giro automatico successivo non è cambiato
+        api = FintaRO(cal={"MXP": 900, "MAD": 500})
+        _, n, g = gira(api, cfg, s, ADESSO + timedelta(days=1))
+        self.assertTrue(n and not g and api.usate <= 9)
+
     def test_richieste_sbagliate_non_rompono(self):
         cattive = [{"tipo": "paese", "codice": "XX"}, {"codice": 5}, {"giorni_min": 3}, {"giorni_max": "2"}, {"giorni_partenza": [9]}, {"max_scali": 7}, {"bagaglio": "x"},
                    {"periodo": {"dal": "2027-03-01", "al": "2027-01-01"}}, {"periodo": {"dal": "boh"}}, {"soglie": {"imperdibile": 90, "molto_interessante": 45, "interessante": 80}},

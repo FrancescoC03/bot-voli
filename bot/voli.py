@@ -383,7 +383,7 @@ def chiave_candidato(c):
     return f"{c['dest']['id']}|{c['da']}|{c['andata']}|{c['ritorno']}"
 
 
-def candidati(cfg, stato, adesso):
+def candidati(cfg, stato, adesso, ricontrolla=False):
     """Date da verificare, dalla più promettente. Quelle già verificate di recente si saltano."""
     oggi = adesso.date()
     attuali = compiti(cfg, oggi)
@@ -413,7 +413,7 @@ def candidati(cfg, stato, adesso):
         prec = stato["verifiche"].get(chiave_candidato(c))
         if prec:
             ore = (adesso - datetime.fromisoformat(prec["quando"])).total_seconds() / 3600
-            if ore < (20 if prec["ok"] else 72):
+            if ore < ((0.25 if ricontrolla else 20) if prec["ok"] else 72):
                 continue
         massimo = c["dest"]["soglie"]["interessante"]
         if c["separato"]:
@@ -461,7 +461,7 @@ def budget_giornaliero(conto, cfg, oggi):
     return min(tetto, rimaste), rimaste, giorni
 
 
-def esegui(api, cfg, stato, adesso, solo=None):
+def esegui(api, cfg, stato, adesso, solo=None, ricontrolla=False):
     """Giro completo; con solo={id} cerca subito le destinazioni appena aggiunte o modificate."""
     oggi = adesso.date()
     errori, fatte, riuscite = [], 0, 0
@@ -471,6 +471,11 @@ def esegui(api, cfg, stato, adesso, solo=None):
     if solo:
         cfg = {**cfg, "destinazioni": [d for d in cfg["destinazioni"] if d["id"] in solo]}
         budget = min(rimaste, 6 * len(cfg["destinazioni"]))
+    elif ricontrolla:
+        budget = min(rimaste, (COSTO_VERIFICA + 1) * len({c["dest"]["id"] for c in compiti(cfg, oggi)}))
+    # Nel controllo manuale si riconfermano i biglietti unici: lo scalo separato costa il doppio e resta al giro quotidiano.
+    da_verificare = lambda: [c for c in candidati(cfg, stato, adesso, ricontrolla) if not (ricontrolla and c["separato"])]
+    da_leggere = [c for c in compiti(cfg, oggi) if not (ricontrolla and c["separato"])]
 
     # Riserva per le verifiche: 6 se in cima c'è un viaggio con scalo separato, altrimenti 3.
     turni, ultima = {}, {}
@@ -478,12 +483,14 @@ def esegui(api, cfg, stato, adesso, solo=None):
         idd = k.split("|")[0]
         ultima[idd] = max(v["quando"], ultima.get(idd, ""))
     turno = lambda x: (turni.get(x["dest"]["id"], 0), ultima.get(x["dest"]["id"], ""), x["ordine"])
-    prima = min(candidati(cfg, stato, adesso), key=turno, default=None)
+    prima = min(da_verificare(), key=turno, default=None)
     riserva = COSTO_VERIFICA * (2 if prima and prima["separato"] else 1)
+    if ricontrolla and not solo:
+        riserva = budget * 3 // 4      # una verifica per ogni destinazione
     margine = rimaste - riserva - 1 >= 3 * ((al_rinnovo or 1) - 1)      # restano ricerche per gli altri giorni
     if riserva > COSTO_VERIFICA and rimaste > riserva and margine and not solo:
         budget = max(budget, riserva + 1)      # altrimenti con poche ricerche al giorno lo scalo non si verificherebbe mai
-    for c in ordina_compiti(compiti(cfg, oggi), stato["scansioni"], oggi)[:max(1, min(budget - riserva, -(-budget * 6 // 10)))]:
+    for c in ordina_compiti(da_leggere, stato["scansioni"], oggi)[:max(1, min(budget - riserva, -(-budget * 6 // 10)))]:
         fatte += 1
         try:
             stato["scansioni"][c["chiave"]] = scansiona(api, cfg, c, oggi)
@@ -494,7 +501,7 @@ def esegui(api, cfg, stato, adesso, solo=None):
     # Verifiche: una destinazione alla volta, così nessuna resta indietro.
     nuove, provate = [], set()
     while True:
-        lista = [c for c in candidati(cfg, stato, adesso) if chiave_candidato(c) not in provate
+        lista = [c for c in da_verificare() if chiave_candidato(c) not in provate
                  and api.usate + COSTO_VERIFICA * (2 if c["separato"] else 1) <= budget]
         if not lista:
             break
@@ -628,7 +635,7 @@ def pagina(cfg, stato, adesso):
                      "conclusa": finestra(cfg, d, oggi) is None,
                      "copertura": [sum(1 for c in mie if c["chiave"] in stato["scansioni"]), len(mie)]})
     return {"generata": adesso.isoformat(), "ultimo": stato["ultimo"], "destinazioni": dest,
-            "richieste": carica(RADICE / "dati/richieste.json", []), "repo": os.environ.get("GITHUB_REPOSITORY", "")}
+            "manuale": stato.get("manuale"), "richieste": carica(RADICE / "dati/richieste.json", []), "repo": os.environ.get("GITHUB_REPOSITORY", "")}
 
 
 def main(argomenti):
@@ -648,11 +655,17 @@ def main(argomenti):
             print("Controllo di oggi già riuscito.")
             salva(f_pagina, pagina(cfg, stato, adesso))
             return 0
+    manuale = os.environ.get("MANUALE") == "1"
+    if manuale:
+        stato["manuale"] = {"quando": adesso.isoformat(), "ok": True, "messaggio": ""}
     chiave = os.environ.get("SERPAPI_KEY", "").strip()
     try:
         if not chiave:
             raise ErroreApi("manca la chiave SERPAPI_KEY nei Secrets di GitHub")
-        nuove, guasto = esegui(SerpApi(chiave), cfg, stato, adesso, solo)
+        nuove, guasto = esegui(SerpApi(chiave), cfg, stato, adesso, solo, manuale)
+        if manuale:
+            fatto = stato["ultimo"]["errori"] if guasto else []
+            stato["manuale"].update(ok=not guasto, messaggio=fatto[0] if fatto else f"Prezzi verificati in questo controllo: {len(nuove)}")
         avviso = prepara_avviso(cfg, stato, nuove)
         if avviso:
             uscita.mkdir(exist_ok=True)
@@ -660,9 +673,13 @@ def main(argomenti):
             (uscita / "testo.md").write_text(avviso["testo"], "utf-8")
     except RicercheFinite:
         guasto = False
+        if manuale:
+            stato["manuale"].update(ok=False, messaggio="Le ricerche del mese sono finite: riprendono al rinnovo")
         stato["ultimo"] = {"quando": adesso.isoformat(), "scansioni": 0, "verifiche": 0, "errori": [], "finite": True,
                            "ricerche_usate": 0, "ricerche_rimaste": 0, "guasto": False}
     except ErroreApi as e:
+        if manuale:
+            stato["manuale"].update(ok=False, messaggio=str(e))
         if solo:                # il giro quotidiano riproverà: nessun allarme
             print("Ricerca immediata non riuscita:", e)
             salva(f_stato, stato)

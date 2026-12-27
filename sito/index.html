@@ -12,7 +12,7 @@ h1{font-size:18px;margin:0}h3{font-size:17px;margin:0 0 10px}p{margin:0}a{color:
 button,input,select{font:inherit;color:inherit}button{cursor:pointer}
 .b{display:inline-block;min-height:44px;padding:9px 16px;border:0;background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none;text-align:center}
 .b.sec{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}.b.mini{min-height:40px;padding:7px 12px;font-size:15px}
-header{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;padding-block:14px}header .b{margin-left:auto}
+header{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;padding-block:14px}header div{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px}
 #stato{color:var(--soft)}#stato.male,.nota{color:var(--red)}#stato.male{font-weight:600}
 nav{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:18px}nav a{padding:9px 14px;background:var(--fill);text-decoration:none;min-height:44px}nav b{margin-left:6px}
 .dest{border-top:8px solid var(--ink);padding:18px 0 60px}
@@ -53,17 +53,18 @@ input[type=text],input[type=number],input[type=date],select{width:100%;min-heigh
 #elenco{border:2px solid var(--mid);border-top:0;max-height:290px;overflow:auto}#elenco button{display:block;width:100%;min-height:46px;padding:8px 12px;border:0;border-bottom:1px solid var(--line);background:var(--bg);text-align:left}#elenco button:hover,#elenco button:focus{background:var(--fill)}
 .piede{position:sticky;bottom:0;background:var(--bg);border-top:2px solid var(--ink);margin:0 -22px;padding:14px 22px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 #errore{flex:1 1 100%;color:var(--red);font-weight:600}
-#attesa{padding:22px}#attesa h2{margin:0 0 12px;font-size:26px;line-height:1.1}#attesa ol{padding-left:22px}#attesa p{margin:10px 0}
+#attesa,#ric{padding:22px}#attesa h2,#ric h2{margin:0 0 12px;font-size:26px;line-height:1.1}#attesa ol{padding-left:22px}#attesa p,#ric>p{margin:10px 0}
 @media(max-width:860px){.due,.testa{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:520px){.off{grid-template-columns:minmax(0,1fr)}header .b{margin:0;flex:1 1 100%}dialog{min-height:100dvh}}
+@media(max-width:520px){.off{grid-template-columns:minmax(0,1fr)}header div{margin:0;flex:1 1 100%}header .b{flex:1 1 auto}dialog{min-height:100dvh}}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 </style></head><body>
-<header><h1>Offerte voli da Milano</h1><p id="stato" role="status">Carico i prezzi…</p><button class="b" id="nuova" hidden>Aggiungi destinazione</button></header>
+<header><h1>Offerte voli da Milano</h1><p id="stato" role="status">Carico i prezzi…</p><div><button class="b sec" id="ora" hidden>Controlla ora</button><button class="b" id="nuova" hidden>Aggiungi destinazione</button></div></header>
 <nav id="nav" aria-label="Destinazioni" hidden></nav>
 <main id="m"></main>
 <footer>Prezzi per 1 adulto, andata e ritorno, tasse incluse. I prezzi verificati sono stati confermati presso il venditore nella data indicata. Quelli da confermare arrivano dal calendario di Google Flights e possono cambiare. Il prezzo definitivo è quello mostrato dal venditore prima del pagamento.</footer>
 
-<dialog id="ed" aria-labelledby="edt">
+<dialog id="ed">
+<div id="ric" hidden><h2>Controlla ora</h2><p>Il bot rilegge il calendario e riconferma il prezzo migliore presso il venditore.</p><fieldset><legend>Cosa vuoi controllare?</legend><div class="chips" id="quali"></div></fieldset><p id="resto"></p><div class="az"><button class="b" type="button" id="vai">Avvia il controllo</button><button class="b sec" type="button" id="no">Annulla</button></div></div>
 <form id="f" novalidate>
   <h2 id="edt">Nuova destinazione</h2>
   <fieldset style="border:0"><legend>Dove vuoi andare?</legend>
@@ -192,7 +193,7 @@ function disegna(){
   const D=DATI,st=$("stato"),u=D.ultimo;st.className="";
   if(!u)st.textContent="In attesa del primo controllo";
   else{const vecchio=Date.now()-new Date(u.quando)>36*36e5;st.textContent=u.finite?"Ricerche del mese finite: il bot riprende da solo al rinnovo.":u.guasto?`Ultimo controllo fallito, ${quando(u.quando)}: ${u.errori[0]||"nessuna risposta"}`:vecchio?`Attenzione: ultimo controllo ${quando(u.quando)}`:`Ultimo controllo: ${quando(u.quando)}`;if(!u.finite&&(u.guasto||vecchio))st.className="male"}
-  $("nuova").hidden=!/^[\w.-]+\/[\w.-]+$/.test(D.repo);
+  $("nuova").hidden=!/^[\w.-]+\/[\w.-]+$/.test(D.repo);$("ora").hidden=$("nuova").hidden||!D.destinazioni.some(d=>d.attiva&&!d.conclusa);
   const nav=$("nav");nav.hidden=D.destinazioni.length<2;nav.replaceChildren(...D.destinazioni.map(d=>{const v=d.offerte.find(o=>o.completo),p=v?.totale,a=el("a",0,d.nome.split(",")[0],p?el("b",0,eur(p)):null);a.href="#meta-"+d.id;return a}));
   $("m").replaceChildren(...D.destinazioni.map(sezione));if(!D.destinazioni.length)$("m").append(el("p","vuoto","Nessuna destinazione. Aggiungine una per iniziare."))}
 const leggi=()=>fetch("dati.json?"+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()});
@@ -221,7 +222,7 @@ $("cerca").onkeydown=e=>{if(e.key==="ArrowDown"||e.key==="Enter"){const b=$("ele
 $("elenco").onkeydown=e=>{const n={ArrowDown:"nextElementSibling",ArrowUp:"previousElementSibling"}[e.key];if(n){e.preventDefault();(document.activeElement[n]||$("cerca")).focus()}};
 async function apri(d){
   if(!L)try{L=await fetch("luoghi.json").then(r=>r.json())}catch{}
-  clearInterval(timer);ora_=d||null;luogo=null;$("f").reset();$("f").hidden=false;$("attesa").hidden=true;$("elenco").hidden=true;$("scelto").textContent="";errore("");
+  clearInterval(timer);ora_=d||null;luogo=null;$("f").reset();$("f").hidden=false;$("ric").hidden=$("attesa").hidden=true;$("elenco").hidden=true;$("scelto").textContent="";errore("");
   $("edt").textContent=d?"Modifica destinazione":"Nuova destinazione";$("sosp").hidden=$("elim").hidden=!d;$("elim").textContent="Elimina";$("elim").dataset.ok="";$("visti").textContent="Per le offerte imperdibili ricevi un'email.";
   if(d){prendi(d.tipo,d.codice||d.cerca,d.nome,d.tipo==="paese"?"Paese intero, tutti gli aeroporti":d.aeroporti.join(", "));$("sosp").textContent=d.attiva?"Sospendi":"Riattiva";
     $("gmin").value=d.giorni_min;$("gmax").value=d.giorni_max;$("toll").value=d.tolleranza;giorniIn().forEach(i=>i.checked=d.giorni_partenza.includes(+i.value));$("scali").value=d.max_scali;$("bag").value=d.bagaglio;$("mad").checked=d.via_madrid;
@@ -234,9 +235,9 @@ const errore=t=>{$("errore").textContent=t;$("errore").hidden=!t};
 function invia(r,titolo){
   const id=Math.random().toString(36).slice(2,12).padEnd(10,"0");r.richiesta=id;
   const corpo=`Premi il pulsante verde "Create" per confermare. Il resto è automatico.\n\n\`\`\`json\n${JSON.stringify(r)}\n\`\`\``,u=`https://github.com/${DATI.repo}/issues/new?title=${encodeURIComponent("Destinazione: "+titolo)}&body=${encodeURIComponent(corpo)}`;
-  $("riapri").href=u;$("f").hidden=true;$("attesa").hidden=false;$("passi").hidden=false;$("att").textContent="Manca solo la conferma";$("esito").textContent="In attesa della conferma…";$("esito").className="";$("fine").focus();window.open(u,"_blank","noopener");
-  const fino=Date.now()+15*6e4;clearInterval(timer);timer=setInterval(async()=>{if(Date.now()>fino){clearInterval(timer);$("esito").textContent="Non ho ancora visto la conferma. Se hai premuto Create, ricarica la pagina tra qualche minuto.";return}
-    try{const n=await leggi(),x=(n.richieste||[]).find(q=>q.richiesta===id);if(!x)return;clearInterval(timer);DATI=n;disegna();$("passi").hidden=true;$("att").textContent=x.ok?"Fatto":"Non è andata a buon fine";$("esito").textContent=x.messaggio+(x.ok?". La pagina è aggiornata.":"");$("esito").className=x.ok?"":"nota"}catch{}},12e3)}
+  $("riapri").href=u;$("f").hidden=$("ric").hidden=true;$("attesa").hidden=false;$("passi").hidden=false;$("att").textContent="Manca solo la conferma";$("esito").textContent="In attesa della conferma…";$("esito").className="";$("fine").focus();window.open(u,"_blank","noopener");
+  const inizio=Date.now()-6e4,man=r.azione==="controlla",fino=Date.now()+15*6e4;clearInterval(timer);timer=setInterval(async()=>{if(Date.now()>fino){clearInterval(timer);$("esito").textContent="Non ho ancora visto la conferma. Se hai premuto Create, ricarica la pagina tra qualche minuto.";return}
+    try{const n=await leggi(),x=(n.richieste||[]).find(q=>q.richiesta===id);if(!x||(man&&x.ok&&!(n.manuale&&new Date(n.manuale.quando)>inizio)))return;clearInterval(timer);DATI=n;disegna();if(man&&x.ok){x.ok=n.manuale.ok;x.messaggio=n.manuale.messaggio}$("passi").hidden=true;$("att").textContent=x.ok?"Fatto":"Non è andata a buon fine";$("esito").textContent=x.messaggio+(x.ok?". La pagina è aggiornata.":"");$("esito").className=x.ok?"":"nota"}catch{}},12e3)}
 $("f").onsubmit=e=>{e.preventDefault();errore("");const n=i=>/^\d+$/.test($(i).value.trim())?+$(i).value:NaN,s=[n("s0"),n("s1"),n("s2")],a=n("gmin"),b=n("gmax"),date=document.querySelector("[name=per]:checked").value==="1";
   if(!luogo)return errore("Scegli la destinazione dall'elenco.");
   if(!(a>=1&&b>=a&&b<=60))return errore("Controlla le notti: il massimo non può essere più basso del minimo.");
@@ -247,7 +248,10 @@ $("f").onsubmit=e=>{e.preventDefault();errore("");const n=i=>/^\d+$/.test($(i).v
   invia({azione:"salva",id:ora_?.id||null,nome:luogo.nome,tipo:luogo.tipo,codice:luogo.codice,giorni_min:a,giorni_max:b,tolleranza:+$("toll").value,periodo:date?{dal:$("dal").value,al:$("al").value}:null,giorni_partenza:giorniIn().filter(i=>i.checked).map(i=>+i.value),max_scali:+$("scali").value,bagaglio:$("bag").value,via_madrid:$("mad").checked,soglie:{imperdibile:s[0],molto_interessante:s[1],interessante:s[2]}},(ora_?"modifica ":"aggiungi ")+luogo.nome)};
 $("sosp").onclick=()=>invia({azione:ora_.attiva?"sospendi":"riattiva",id:ora_.id},(ora_.attiva?"sospendi ":"riattiva ")+ora_.nome);
 $("elim").onclick=()=>{if(!$("elim").dataset.ok){$("elim").dataset.ok=1;$("elim").textContent="Conferma eliminazione";return}invia({azione:"elimina",id:ora_.id},"elimina "+ora_.nome)};
-$("chiudi").onclick=$("fine").onclick=()=>$("ed").close();$("nuova").onclick=()=>apri(null);
+$("ora").onclick=()=>{clearInterval(timer);$("f").hidden=$("attesa").hidden=true;$("ric").hidden=false;$("quali").replaceChildren(...[{id:"",nome:"Tutte le destinazioni"},...DATI.destinazioni.filter(d=>d.attiva&&!d.conclusa)].map((d,k)=>{const i=el("input");i.type="radio";i.name="quale";i.value=d.id;i.checked=!k;return el("label",0,i,el("span",0,d.nome.split(",")[0]))}));
+  const conta=()=>{const n=DATI.ultimo?.ricerche_rimaste,q=document.querySelector("[name=quale]:checked").value?6:4*($("quali").childElementCount-1);$("resto").textContent=n==null?"":n<q?`Restano solo ${n} ricerche questo mese: il controllo potrebbe non riuscire.`:`Usa al massimo ${q} ricerche delle ${n} rimaste questo mese.`};$("quali").onchange=conta;conta();$("ed").showModal()};
+$("vai").onclick=()=>{const i=document.querySelector("[name=quale]:checked");invia({azione:"controlla",id:i.value||null},"controlla "+i.nextElementSibling.textContent)};
+$("no").onclick=$("chiudi").onclick=$("fine").onclick=()=>$("ed").close();$("nuova").onclick=()=>apri(null);
 Promise.all([leggi(),fetch("luoghi.json").then(r=>r.json()).catch(()=>null)]).then(([d,l])=>{L=l;DATI=d;disegna();if(location.hash.startsWith("#meta-"))$(location.hash.slice(1))?.scrollIntoView()}).catch(()=>{$("stato").textContent="Non riesco a leggere i dati. Riprova tra poco.";$("stato").className="male"});
 }
 </script></body></html>

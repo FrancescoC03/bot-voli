@@ -123,6 +123,11 @@ def estrai(testo):
         raise ValueError("Richiesta illeggibile")
 
 
+def codice(r):
+    req = r.get("richiesta") if isinstance(r, dict) else None
+    return req if isinstance(req, str) and re.fullmatch(r"[a-z0-9]{6,20}", req) else None
+
+
 def elabora(cfg, luoghi, issue):
     """Applica le richieste in ordine; una sbagliata non blocca le altre."""
     esiti, cercare = [], []
@@ -130,6 +135,13 @@ def elabora(cfg, luoghi, issue):
         r = {}
         try:
             r = estrai(i.get("body"))
+            if r.get("azione") == "controlla":
+                # Controllo manuale: nessuna modifica, solo quale destinazione rifare ("" = tutte).
+                idd = r.get("id") or ""
+                if idd and idd not in {d["id"] for d in cfg["destinazioni"] if d["attiva"]}:
+                    raise ValueError("Questa destinazione non esiste o è sospesa")
+                esiti.append({"ok": True, "messaggio": "Controllo avviato", "ricontrolla": idd, "richiesta": codice(r)})
+                continue
             copia = json.loads(json.dumps(cfg))
             idd, messaggio = applica(copia, luoghi, r)
             cfg.clear()
@@ -139,8 +151,7 @@ def elabora(cfg, luoghi, issue):
             esiti.append({"ok": True, "messaggio": messaggio})
         except ValueError as e:
             esiti.append({"ok": False, "messaggio": str(e)})
-        req = r.get("richiesta") if isinstance(r, dict) else None
-        esiti[-1]["richiesta"] = req if isinstance(req, str) and re.fullmatch(r"[a-z0-9]{6,20}", req) else None
+        esiti[-1]["richiesta"] = codice(r)
     presenti = {d["id"] for d in cfg["destinazioni"] if d["attiva"]}
     return esiti, [x for x in dict.fromkeys(cercare) if x in presenti]
 
@@ -158,6 +169,9 @@ def main():
         print(e)
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a", encoding="utf-8") as f:
         f.write(f"cercare={','.join(cercare)}\n")
+        rifare = [e["ricontrolla"] for e in esiti if "ricontrolla" in e]
+        if rifare:
+            f.write(f"ricontrolla={'tutte' if '' in rifare else ','.join(dict.fromkeys(rifare))}\n")
 
 
 if __name__ == "__main__":

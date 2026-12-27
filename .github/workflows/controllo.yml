@@ -14,10 +14,10 @@ on:
       modalita:
         description: "Cosa fare"
         type: choice
-        options: [controllo, solo pagina, destinazione, prova email]
+        options: [controllo, ricontrolla, solo pagina, destinazione, prova email]
         default: controllo
       destinazione:
-        description: "Solo per la modalità destinazione (lo compila la pagina)"
+        description: "Facoltativo: una sola destinazione (lo compila la pagina)"
 permissions:
   contents: write
   issues: write
@@ -51,6 +51,7 @@ jobs:
         run: |
           case "$MODALITA" in
             controllo) python bot/voli.py ;;
+            ricontrolla) MANUALE=1 DESTINAZIONE="$SOLO" python bot/voli.py ;;
             destinazione) DESTINAZIONE="$SOLO" python bot/voli.py ;;
             "solo pagina"|"prova email") python bot/voli.py --solo-pagina ;;
             *) python bot/voli.py --se-serve ;;
@@ -86,6 +87,6 @@ jobs:
             fi
             cat uscita/guasto.txt
             exit 1
-          elif [ -n "$APERTO" ] && [ "$MODALITA" != "solo pagina" ] && [ "$MODALITA" != "prova email" ] && [ "$MODALITA" != "destinazione" ]; then
+          elif [ -n "$APERTO" ] && [ "$MODALITA" != "solo pagina" ] && [ "$MODALITA" != "prova email" ] && [ "$MODALITA" != "destinazione" ] && [ "$MODALITA" != "ricontrolla" ]; then
             gh issue close "$APERTO" --comment "Il bot è tornato a funzionare."
           fi

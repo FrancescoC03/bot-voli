@@ -23,6 +23,8 @@ Valgono solo le richieste aperte dal proprietario del repository.
 
 Un controllo completo al giorno. Ci sono sei orari di partenza perché GitHub a volte ritarda o salta quelli programmati: dopo il primo riuscito, gli altri non fanno nulla.
 
+Dalla pagina, **Controlla ora** fa un controllo aggiuntivo (4 ricerche per destinazione, 6 se ne scegli una sola) e riconferma il prezzo migliore.
+
 ## Come decide
 
 - Ogni destinazione ha le sue soglie. Valgono sul totale andata e ritorno con tasse, senza bagaglio da stiva.

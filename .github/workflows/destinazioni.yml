@@ -36,9 +36,16 @@ jobs:
       - name: Aggiorna la pagina e cerca subito
         env:
           CERCARE: ${{ steps.applica.outputs.cercare }}
+          RICONTROLLA: ${{ steps.applica.outputs.ricontrolla }}
         run: |
           if [ -n "$CERCARE" ]; then
             gh workflow run controllo.yml --ref "$GITHUB_REF_NAME" -f modalita=destinazione -f destinazione="$CERCARE"
-          else
+          fi
+          if [ "$RICONTROLLA" = "tutte" ]; then
+            gh workflow run controllo.yml --ref "$GITHUB_REF_NAME" -f modalita=ricontrolla
+          elif [ -n "$RICONTROLLA" ]; then
+            gh workflow run controllo.yml --ref "$GITHUB_REF_NAME" -f modalita=ricontrolla -f destinazione="$RICONTROLLA"
+          fi
+          if [ -z "$CERCARE$RICONTROLLA" ]; then
             gh workflow run controllo.yml --ref "$GITHUB_REF_NAME" -f modalita="solo pagina"
           fi
