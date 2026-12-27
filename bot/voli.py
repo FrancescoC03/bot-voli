@@ -554,6 +554,12 @@ def pulisci(cfg, stato, adesso):
     sospese = {d["id"] for d in cfg["destinazioni"] if not d["attiva"]}
     vecchia = lambda t, ore: (adesso - datetime.fromisoformat(t)).total_seconds() > ore * 3600
     stato["offerte"] = {k: o for k, o in stato["offerte"].items() if o["dest"] in attive and not vecchia(o["verificata"], VALIDITA_OFFERTA_ORE)}
+    recenti = {}      # stesso viaggio verificato più volte: vale solo l'ultima verifica
+    for k, o in stato["offerte"].items():
+        viaggio = (o["dest"], o["andata"], o["ritorno"], o["separato"])
+        if viaggio not in recenti or o["verificata"] > recenti[viaggio][1]["verificata"]:
+            recenti[viaggio] = (k, o)
+    stato["offerte"] = dict(recenti.values())
     stato["verifiche"] = {k: v for k, v in stato["verifiche"].items() if not vecchia(v["quando"], 24 * 7)}
     stato["scansioni"] = {k: s for k, s in stato["scansioni"].items() if k in chiavi or s["dest"] in sospese}
     stato["storico"] = {k: s for k, s in stato["storico"].items() if k in attive}

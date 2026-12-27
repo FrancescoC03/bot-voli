@@ -360,6 +360,13 @@ class Prove(unittest.TestCase):
         self.assertEqual(n2[0][0], k)                           # il manuale riconferma quella già vista
         self.assertEqual(s["offerte"][k]["totale"], 990)
 
+    def test_niente_doppioni(self):
+        s, n, _ = gira(Finta())
+        k, o = n[0]
+        s["offerte"]["vvi|MXP|vecchia"] = {**o, "totale": 1, "verificata": (ADESSO - timedelta(hours=5)).isoformat()}
+        offerte = voli.pagina(CFG, s, ADESSO)["destinazioni"][0]["offerte"]
+        self.assertEqual([x["totale"] for x in offerte if x["andata"] == o["andata"] and x["ritorno"] == o["ritorno"]], [900])
+
     def test_ricontrolla_tutte(self):
         cfg = {**CFG, "destinazioni": [VVI, RO]}
         s, _, _ = gira(FintaRO(cal={"MXP": 900, "MAD": 500}), cfg)
