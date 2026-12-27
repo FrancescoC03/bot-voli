@@ -1,14 +1,28 @@
 {
-  "partenze": ["MXP", "LIN", "BGY"],
+  "partenze": [
+    "MXP",
+    "LIN",
+    "BGY"
+  ],
   "partenza_calendario": "MXP",
-  "scali_separati": ["MAD"],
+  "scali_separati": [
+    "MAD"
+  ],
   "ore_minime_scalo_separato": 4,
   "ore_massime_scalo_separato": 10,
   "max_scali": 2,
   "anticipo_minimo_giorni": 7,
   "orizzonte_giorni": 200,
   "ricerche_max_al_giorno": null,
-  "venditori_affidabili": ["Booking.com", "Expedia", "eDreams", "Opodo", "lastminute.com", "Trip.com", "Kiwi.com"],
+  "venditori_affidabili": [
+    "Booking.com",
+    "Expedia",
+    "eDreams",
+    "Opodo",
+    "lastminute.com",
+    "Trip.com",
+    "Kiwi.com"
+  ],
   "destinazioni": [
     {
       "id": "vvi",
@@ -17,7 +31,11 @@
       "giorni_min": 10,
       "giorni_max": 14,
       "tolleranza": 2,
-      "soglie": {"imperdibile": 650, "molto_interessante": 800, "interessante": 1000},
+      "soglie": {
+        "imperdibile": 650,
+        "molto_interessante": 800,
+        "interessante": 1000
+      },
       "attiva": true
     }
   ]
