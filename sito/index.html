@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Offerte voli</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,400;112,600;112,800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#000,#f4f4f4);--soft:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#d4d4d4,#3a3a3a);--red:light-dark(#d40029,#ff4d63);--fill:light-dark(#f0f0f0,#1d1d1d)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,Helvetica,Arial,sans-serif;font-stretch:112%;overflow-x:clip}
+main,header,footer{max-width:1080px;margin:auto;padding:0 20px}
+h1{font-size:18px;margin:0}a{color:inherit;text-underline-offset:3px}:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:center;padding-block:14px}
+header a{display:inline-block;padding:10px 0}
+#stato{margin:0;padding:10px 0;color:var(--soft)}#stato.male{color:var(--red);font-weight:600}
+.dest{border-top:8px solid var(--ink);padding:18px 0 52px}
+.dest h2{font-size:clamp(28px,5vw,44px);line-height:1.05;margin:0 0 4px;font-weight:800;text-wrap:balance}
+.sotto{color:var(--soft);margin:0}
+.testa{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px 48px;margin:26px 0 30px;align-items:end}
+.num{font-size:clamp(64px,13vw,124px);font-weight:800;line-height:.9;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.verdetto{font-weight:800;font-size:22px;margin:0 0 10px}.rosso{color:var(--red)}
+.scala{position:relative;height:104px}.scala .barra{position:absolute;inset:44px 0 auto;height:16px;display:flex;gap:2px}
+.barra i{background:var(--line)}.barra i:first-child{background:var(--red)}.barra i:nth-child(2){background:var(--ink)}.barra i:nth-child(3){background:var(--soft)}
+.scala b{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}.scala b::after{content:"";position:absolute;left:50%;top:26px;height:40px;border-left:3px solid var(--ink)}
+.scala span{position:absolute;top:70px;transform:translateX(-50%);font-size:14px;color:var(--soft)}
+.off{border-top:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:6px 24px;align-items:start}
+.off strong{font-size:28px;line-height:1.1;font-weight:800;display:block}.off p{margin:0}.off small{font-size:14px;color:var(--soft)}
+.liv{font-weight:600}.off a{display:inline-block;padding:10px 16px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:600;margin-bottom:6px}
+.nota{color:var(--red)}.vuoto{background:var(--fill);padding:18px}
+svg{width:100%;height:110px;display:block;overflow:visible}h3{font-size:16px;margin:28px 0 8px}
+footer{border-top:1px solid var(--line);padding-block:18px 40px;color:var(--soft);font-size:14px}
+@media(max-width:700px){.testa{grid-template-columns:minmax(0,1fr)}.off{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header><h1>Offerte voli da Milano</h1><p id="stato" role="status">Carico i prezzi…</p><a id="gestisci" hidden>Aggiungi o modifica destinazioni</a></header>
+<main id="m"></main>
+<footer>Prezzi per 1 adulto, andata e ritorno, tasse incluse, letti al momento indicato. Il totale con bagaglio da stiva è una stima per eccesso. Il prezzo definitivo è quello mostrato dal venditore prima del pagamento.</footer>
+<script>
+{
+const NOMI={imperdibile:"Imperdibile",molto_interessante:"Molto interessante",interessante:"Interessante"};
+const eur=n=>Math.round(n).toLocaleString("it-IT",{useGrouping:"always"})+" €";
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const giorno=s=>{const[a,m,g]=s.slice(0,10).split("-").map(Number);return new Date(a,m-1,g).toLocaleDateString("it-IT",{weekday:"short",day:"numeric",month:"short",year:"numeric"})};
+const ora=s=>s.slice(11,16);
+const durata=m=>m?`${Math.floor(m/60)} h ${m%60} min`:"";
+const quando=s=>new Date(s).toLocaleString("it-IT",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Rome"});
+function scala(d,p){
+  const s=d.soglie,a=s.imperdibile*.6,z=Math.max(s.interessante*1.3,(p||0)*1.05),x=v=>Math.min(100,Math.max(0,(v-a)/(z-a)*100));
+  const b=el("div","scala"),r=el("div","barra");let prec=0;
+  for(const v of[s.imperdibile,s.molto_interessante,s.interessante,z]){const i=el("i");i.style.width=x(v)-prec+"%";prec=x(v);r.append(i)}
+  b.append(r);
+  for(const v of[s.imperdibile,s.molto_interessante,s.interessante]){const t=el("span",0,eur(v));t.style.left=x(v)+"%";b.append(t)}
+  if(p){const t=el("b",0,eur(p));t.style.left=Math.min(94,Math.max(6,x(p)))+"%";b.append(t)}
+  return b}
+function tratta(t,v){const p=el("p");p.append(el("span",0,`${v}: ${giorno(t.parte)}, ${ora(t.parte)} ${t.da} → ${t.a} ${ora(t.arriva)}${t.arriva.slice(0,10)!==t.parte.slice(0,10)?` (${giorno(t.arriva).split(" ").slice(0,3).join(" ")})`:""}`),document.createElement("br"),
+  el("small",0,[t.compagnie.join(", "),t.scali.length?`scalo ${t.scali.join(", ")}`:"diretto",durata(t.minuti)].filter(Boolean).join(" · ")));return p}
+function offerta(o){
+  const r=el("article","off"),a=el("div"),b=el("div"),c=el("div");
+  a.append(el("strong",0,eur(o.totale)),el("p",o.livello==="imperdibile"?"liv rosso":"liv",NOMI[o.livello]||"Sopra le tue soglie"),
+    el("small",0,o.totale_stiva!=null?`Con bagaglio da stiva: max ${eur(o.totale_stiva)}`:"Bagaglio da stiva: costo non dichiarato"));
+  const lungo=o.biglietti[o.biglietti.length-1];
+  b.append(el("p","liv",`${o.giorni} giorni`));
+  for(const t of o.biglietti){if(o.biglietti.length>1)b.append(el("p","liv",`Biglietto ${t.andata.da}–${t.andata.a}: ${eur(t.prezzo)}`));b.append(tratta(t.andata,"Andata"),tratta(t.ritorno,"Ritorno"))}
+  if(o.separato)b.append(el("p","nota",`Due biglietti separati con cambio a ${o.scalo}: se perdi la coincidenza, il secondo volo non è protetto.`));
+  if(o.anomalo)b.append(el("p","nota","Prezzo insolitamente basso: controlla bene il totale prima di pagare."));
+  b.append(el("small",0,`Venduto da ${o.biglietti.map(t=>t.venditore).join(" e ")}. Verificato il ${quando(o.verificata)}.`));
+  for(const t of o.biglietti)if(/^https:\/\/www\.google\.com\//.test(t.link)){const l=el("a",0,o.biglietti.length>1?`Apri ${t.andata.da}–${t.andata.a}`:"Apri il volo");l.href=t.link;l.target="_blank";l.rel="noopener";c.append(l,document.createElement("br"))}
+  r.append(a,b,c);return r}
+function storico(d){
+  const NS="http://www.w3.org/2000/svg",s=document.createElementNS(NS,"svg"),P=d.storico,mk=(t,o,x)=>{const e=document.createElementNS(NS,t);for(const k in o)e.setAttribute(k,o[k]);if(x)e.textContent=x;s.append(e)};
+  const draw=()=>{s.replaceChildren();const W=s.clientWidth,v=P.map(p=>p[1]),lo=Math.min(...v)*.97,hi=Math.max(...v)*1.03,X=i=>4+i*(W-8)/(P.length-1),Y=n=>88-(n-lo)/(hi-lo||1)*64;
+    mk("polyline",{points:P.map((p,i)=>X(i)+","+Y(p[1])).join(" "),fill:"none",stroke:"var(--ink)","stroke-width":2.5});
+    const m=v.indexOf(Math.min(...v));mk("circle",{cx:X(m),cy:Y(v[m]),r:5,fill:"var(--red)"});
+    mk("text",{x:Math.min(W-90,Math.max(0,X(m)-30)),y:12,fill:"var(--red)","font-size":14,"font-weight":600},"minimo "+eur(v[m]));
+    mk("text",{x:0,y:108,fill:"var(--soft)","font-size":13},giorno(P[0][0]));mk("text",{x:W,y:108,"text-anchor":"end",fill:"var(--soft)","font-size":13},giorno(P[P.length-1][0]))};
+  const ro=new ResizeObserver(draw);ro.observe(s);s.setAttribute("role","img");s.setAttribute("aria-label","Andamento del miglior prezzo verificato");return s}
+function disegna(D){
+  const st=document.getElementById("stato"),u=D.ultimo;
+  if(!u)st.textContent="In attesa del primo controllo";
+  else{const vecchio=Date.now()-new Date(u.quando)>36*36e5;
+    st.textContent=u.guasto?`Ultimo controllo fallito, ${quando(u.quando)}: ${u.errori[0]||"nessuna risposta"}`:vecchio?`Attenzione: ultimo controllo ${quando(u.quando)}`:`Ultimo controllo: ${quando(u.quando)}`;
+    st.classList.toggle("male",u.guasto||vecchio)}
+  if(/^[\w.-]+\/[\w.-]+$/.test(D.repo)){const g=document.getElementById("gestisci");g.href=`https://github.com/${D.repo}/actions/workflows/destinazioni.yml`;g.hidden=false}
+  const m=document.getElementById("m");m.replaceChildren();
+  for(const d of D.destinazioni){
+    const limite=Date.now()-48*36e5,off=d.offerte.filter(o=>new Date(o.verificata)>limite),top=off[0],s=el("section","dest");
+    s.append(el("h2",0,d.nome),el("p","sotto",`${d.aeroporto}, da ${d.giorni_min} a ${d.giorni_max} giorni, con ${d.tolleranza} di scarto${d.attiva?"":". Sospesa"}`));
+    if(d.attiva||top){
+      const t=el("div","testa"),a=el("div"),b=el("div");
+      a.append(el("p","verdetto"+(top?.livello==="imperdibile"?" rosso":""),!top?"Nessun prezzo verificato nelle ultime 48 ore":top.livello?NOMI[top.livello]:"Niente di interessante per ora"));
+      if(top)a.append(el("div","num"+(top.livello==="imperdibile"?" rosso":""),eur(top.totale)));
+      b.append(scala(d,top?.totale));t.append(a,b);s.append(t);
+      for(const o of off.slice(0,6))s.append(offerta(o));
+      if(!off.length)s.append(el("p","vuoto",d.copertura[0]?"Il bot continua a cercare: qui compaiono solo prezzi confermati da un venditore affidabile.":"La prima ricerca non è ancora partita."));
+      if(d.storico.length>1)s.append(el("h3",0,"Miglior prezzo verificato, giorno per giorno"),storico(d));
+      if(d.copertura[0]<d.copertura[1])s.append(el("p","sotto",`Combinazioni già esplorate: ${d.copertura[0]} di ${d.copertura[1]}.`))}
+    m.append(s)}}
+fetch("dati.json?"+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(disegna).catch(()=>{const s=document.getElementById("stato");s.textContent="Non riesco a leggere i dati. Riprova tra poco.";s.className="male"});
+}
+</script></body></html>

@@ -1,0 +1,64 @@
+name: Gestisci destinazioni
+on:
+  workflow_dispatch:
+    inputs:
+      azione:
+        description: "Cosa vuoi fare"
+        type: choice
+        options: [aggiungi o modifica, sospendi, riattiva, elimina]
+      aeroporto:
+        description: "Codice aeroporto di 3 lettere (es. BKK)"
+        required: true
+      nome:
+        description: "Nome da mostrare (es. Bangkok)"
+      giorni_min:
+        description: "Durata minima in giorni"
+        default: "10"
+      giorni_max:
+        description: "Durata massima in giorni"
+        default: "14"
+      tolleranza:
+        description: "Giorni di scarto (0-3)"
+        default: "2"
+      imperdibile:
+        description: "Imperdibile fino a (euro)"
+        default: "650"
+      molto_interessante:
+        description: "Molto interessante sotto (euro)"
+        default: "800"
+      interessante:
+        description: "Interessante sotto (euro)"
+        default: "1000"
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: bot-voli
+  cancel-in-progress: false
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Controlla e salva
+        env:
+          IN_AZIONE: ${{ inputs.azione }}
+          IN_NOME: ${{ inputs.nome }}
+          IN_AEROPORTO: ${{ inputs.aeroporto }}
+          IN_GIORNI_MIN: ${{ inputs.giorni_min }}
+          IN_GIORNI_MAX: ${{ inputs.giorni_max }}
+          IN_TOLLERANZA: ${{ inputs.tolleranza }}
+          IN_IMPERDIBILE: ${{ inputs.imperdibile }}
+          IN_MOLTO_INTERESSANTE: ${{ inputs.molto_interessante }}
+          IN_INTERESSANTE: ${{ inputs.interessante }}
+        run: |
+          python3 bot/destinazioni.py
+          git config user.name "bot-voli"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --quiet || { git commit -am "Aggiorna destinazioni"; git pull --rebase; git push; }
+      - name: Aggiorna la pagina
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run controllo.yml --ref "$GITHUB_REF_NAME" -f modalita="solo pagina"

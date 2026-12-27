@@ -1,0 +1,81 @@
+name: Controllo voli
+on:
+  schedule:
+    - cron: "17 5 * * *"    # mattina presto in Italia
+    - cron: "43 11 * * *"   # riserva: lavora solo se il primo giro è fallito o saltato
+  workflow_dispatch:
+    inputs:
+      modalita:
+        description: "Cosa fare"
+        type: choice
+        options: [controllo, solo pagina, prova email]
+        default: controllo
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+concurrency:
+  group: bot-voli
+  cancel-in-progress: false
+jobs:
+  controllo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: github-pages
+      url: ${{ steps.pubblica.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROPRIETARIO: ${{ github.repository_owner }}
+      MODALITA: ${{ inputs.modalita }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Cerca e verifica i prezzi
+        env:
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+        run: |
+          case "$MODALITA" in
+            controllo) python bot/voli.py ;;
+            "solo pagina"|"prova email") python bot/voli.py --solo-pagina ;;
+            *) python bot/voli.py --se-serve ;;
+          esac
+      - name: Email di prova
+        if: inputs.modalita == 'prova email'
+        run: gh issue create --assignee "$PROPRIETARIO" --title "Prova avvisi del bot voli" --body "@$PROPRIETARIO se leggi questo messaggio nella tua email, gli avvisi funzionano."
+      - name: Avviso offerta imperdibile
+        run: |
+          if [ -f uscita/testo.md ]; then
+            printf '\n\n@%s\n' "$PROPRIETARIO" >> uscita/testo.md
+            gh issue create --assignee "$PROPRIETARIO" --title "$(cat uscita/titolo.txt)" --body-file uscita/testo.md
+          fi
+      - name: Salva la memoria del bot
+        run: |
+          git config user.name "bot-voli"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -d dati ]; then git add dati; fi
+          git diff --cached --quiet || { git commit -m "Controllo voli"; git pull --rebase; git push; }
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: sito
+      - id: pubblica
+        uses: actions/deploy-pages@v5
+      - name: Segnala i guasti
+        run: |
+          TITOLO="Il bot voli non riesce a controllare i prezzi"
+          APERTO=$(gh issue list --state open --limit 100 --json number,title --jq ".[] | select(.title==\"$TITOLO\") | .number" | head -1)
+          if [ -f uscita/guasto.txt ]; then
+            if [ -f uscita/avvisa_guasto ] && [ -z "$APERTO" ]; then
+              { cat uscita/guasto.txt; printf '\n\n@%s\n' "$PROPRIETARIO"; } > uscita/guasto.md
+              gh issue create --assignee "$PROPRIETARIO" --title "$TITOLO" --body-file uscita/guasto.md
+            fi
+            cat uscita/guasto.txt
+            exit 1
+          elif [ -n "$APERTO" ] && [ "$MODALITA" != "solo pagina" ] && [ "$MODALITA" != "prova email" ]; then
+            gh issue close "$APERTO" --comment "Il bot è tornato a funzionare."
+          fi

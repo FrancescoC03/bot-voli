@@ -1,1 +1,30 @@
-# bot-voli
+# Bot voli
+
+Ogni giorno cerca voli andata e ritorno da Milano, verifica i prezzi presso il venditore e aggiorna una pagina web.
+Per le offerte imperdibili apre una segnalazione (Issue) assegnata a te: GitHub te la manda per email.
+
+## Accensione (una volta sola)
+
+1. **Chiave prezzi:** crea un account gratuito su https://serpapi.com e copia la "API key".
+2. Nel repository: **Settings → Secrets and variables → Actions → New repository secret**. Nome `SERPAPI_KEY`, valore la chiave.
+3. **Settings → Pages → Source:** scegli **GitHub Actions**.
+4. **Actions → Controllo voli → Run workflow → prova email.** Deve arrivarti un'email da GitHub.
+5. **Actions → Controllo voli → Run workflow → controllo.** La pagina è all'indirizzo mostrato in Settings → Pages.
+
+Non scrivere mai la chiave dentro un file: il repository è pubblico.
+
+## Destinazioni
+
+**Actions → Gestisci destinazioni → Run workflow.** Si possono aggiungere, modificare, sospendere, riattivare o eliminare, ognuna con durata e soglie proprie.
+
+## Come decide
+
+- Imperdibile: fino a 650 €. Molto interessante: sotto 800 €. Interessante: sotto 1000 €. Vale il totale andata e ritorno con tasse, senza bagaglio da stiva.
+- Il calendario di Google Flights serve solo a trovare le date. Un prezzo compare solo se è confermato per andata, ritorno e venditore.
+- Valgono le compagnie aeree e le agenzie elencate in `venditori_affidabili` in `config.json`.
+- Milano–Madrid più Madrid–destinazione con biglietti separati: solo se fa risparmiare almeno 60 €, con 4 ore di margine e senza notti allo scalo.
+- Con il piano gratuito (250 ricerche al mese) fa circa 8 ricerche al giorno, a rotazione. Con un piano più grande ne fa di più da solo.
+
+## Prove
+
+`python -m unittest discover -s test`
